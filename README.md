@@ -20,6 +20,7 @@ Each topic you add gets reviews **1, 3, 7, 14 and 30 days** after the date you l
     filter by subject or date range and sort by newest, oldest, longest or subject
   - edit, delete (with undo), select several and delete them together, add sessions you forgot to time, and export to CSV
   - a daily goal, a streak, a 7-day chart and a per-subject time breakdown
+  - **Stopwatch mode** for long sessions: it counts up with no limit and paused time isn't counted. **Finish & save** adds the time to your study records, and you can set an optional break reminder (every 30m to 2h)
   - "Study this" on a topic opens the timer with that topic already chosen
 - Search, a filter by subject and by status (in progress, completed, archived), plus archiving
 - **Stats**: reviews over the last 14 days, on-time %, how reviews felt, and progress by subject

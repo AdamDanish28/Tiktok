@@ -188,6 +188,9 @@ label{display:block;font-size:11px;color:var(--muted);margin:14px 0 6px;text-tra
 .selbar .t{flex:1}
 .toast .undo{background:none;border:none;color:var(--bg);font-weight:700;margin-left:10px;cursor:pointer;text-decoration:underline}
 .big-num{font-size:26px;font-weight:500;font-family:"JetBrains Mono",ui-monospace,monospace;text-shadow:var(--tglow)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+.seg button{border:none;background:none;color:var(--muted);padding:6px 16px;border-radius:999px;cursor:pointer;font-size:12px;letter-spacing:.12em;text-transform:uppercase;font-weight:600}
+.seg button.on{background:var(--accent);color:var(--on-accent);box-shadow:var(--glow)}
 .cap{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.12em}
 </style>
 </head>
@@ -251,7 +254,7 @@ const DEFAULT = {
   settings: { intervals:[1,3,7,14,30], reminderTime:'08:00', notify:false, shiftLate:false, theme:'dark' },
   log: [], // {date, topicId, stage, rating}
   // Pomodoro settings and study-session records
-  focus: { study:25, brk:5, longBrk:15, longEvery:4, autoStart:false, sound:true, goal:120, nowPlaying:true, noise:'silent' },
+  focus: { study:25, brk:5, longBrk:15, longEvery:4, autoStart:false, sound:true, goal:120, nowPlaying:true, noise:'silent', swRemind:0 },
   sessions: [] // {id, start, end, minutes, subject, topicId, topicTitle, note, completed, manual}
 };
 let db = load();
@@ -1011,9 +1014,12 @@ function armClock(){
   try{
     if(!clockWorker){
       clockWorker = new Worker(URL.createObjectURL(new Blob(["let t=null;onmessage=e=>{clearTimeout(t);if(e.data>0)t=setTimeout(()=>postMessage(1),e.data)}"], {type:'text/javascript'})));
-      clockWorker.onmessage = () => { if(timer.running && Date.now() >= timer.endAt) finishPhase(timer.endAt); };
+      clockWorker.onmessage = () => checkTimers();
     }
-    clockWorker.postMessage(timer.running ? Math.max(1, timer.endAt - Date.now() + 25) : 0);
+    let at = 0;
+    if(isWatch()){ const s = sw(), r = db.focus.swRemind; if(s.running && r) at = Date.now() + ((s.reminded+1)*r*60000 - swElapsed()); }
+    else if(timer.running) at = timer.endAt;
+    clockWorker.postMessage(at ? Math.max(1, at - Date.now() + 25) : 0);
   }catch(e){}
 }
 
@@ -1028,6 +1034,49 @@ function startPause(){
     timer.endAt = Date.now() + timer.remaining; timer.running = true;
   }
   saveTimer(); updateTimerUI(); nowPlayingFromGesture();
+}
+/* ---------- Stopwatch (count-up) mode ---------- */
+const isWatch = () => timer.mode === 'watch';
+const sw = () => (timer.sw ||= { running:false, startedAt:0, accum:0, sessStart:0, reminded:0 });
+const swElapsed = () => { const s = sw(); return s.accum + (s.running ? Date.now() - s.startedAt : 0); };
+const swActive = () => sw().running || sw().accum > 0;
+const anyRunning = () => isWatch() ? sw().running : timer.running;
+const hms = ms => { const t = Math.floor(ms/1000), h = Math.floor(t/3600), m = Math.floor(t/60)%60, x = t%60; return h ? `${h}:${pad(m)}:${pad(x)}` : `${pad(m)}:${pad(x)}`; };
+function primaryToggle(){ isWatch() ? swToggle() : startPause(); }
+function swToggle(){
+  primeChime();
+  const s = sw();
+  if(s.running){ s.accum += Date.now() - s.startedAt; s.running = false; }
+  else { if(!s.sessStart) s.sessStart = Date.now(); s.startedAt = Date.now(); s.running = true; }
+  saveTimer(); updateTimerUI(); nowPlayingFromGesture();
+}
+function swResetState(){ timer.sw = { running:false, startedAt:0, accum:0, sessStart:0, reminded:0 }; saveTimer(); }
+function swSave(){
+  const s = sw(), ms = swElapsed();
+  if(ms < 60000){ toast('Less than a minute so far — nothing to save yet'); return; }
+  if(ms > 8*3600e3 && !confirm(`The stopwatch shows ${fmtMin(ms/60000)}. Save all of it?\n(You can edit the minutes in Study records afterwards.)`)) return;
+  const rec = recordSession(ms, Date.now(), true);
+  if(rec){ rec.start = s.sessStart || rec.start; rec.stopwatch = true; save(); }
+  swResetState(); render();
+  if(rec) toast(`Saved — ${fmtMin(rec.minutes)} studied`, () => { db.sessions = db.sessions.filter(x => x.id !== rec.id); save(); render(); });
+}
+function swDiscard(){
+  if(swElapsed() >= 60000 && !confirm(`Discard ${fmtMin(swElapsed()/60000)} without saving?`)) return;
+  swResetState(); render();
+}
+// Optional "you've been studying for X" reminders during long stopwatch sessions
+function checkSwRemind(){
+  const s = sw(), r = db.focus.swRemind;
+  if(!s.running || !r) return;
+  const n = Math.floor(swElapsed() / (r*60000));
+  if(n > s.reminded){
+    s.reminded = n; saveTimer(); chime();
+    notifyFocus(`${fmtMin(n*r)} of studying`, 'Nice work. A short break helps you remember more — or keep going, the stopwatch is still running.');
+  }
+}
+function checkTimers(){
+  if(isWatch()) checkSwRemind();
+  else if(timer.running && Date.now() >= timer.endAt) finishPhase(timer.endAt);
 }
 function studiedMs(){ return timer.phase==='study' && isActive() ? totalMs() - remainingMs() : 0; }
 function recordSession(ms, end, completed){
@@ -1093,6 +1142,18 @@ function stopTimer(){
 }
 
 function updateTimerUI(){
+  if(isWatch()){
+    const e = swElapsed(), s = sw();
+    if(s.running) document.title = `${hms(e)} · Stopwatch`;
+    const el = $('#tTime'); if(!el) return;
+    el.textContent = hms(e); el.style.fontSize = e >= 36e6 ? '34px' : e >= 3600e3 ? '40px' : '';
+    $('#tPhase').textContent = s.running ? 'Studying' : swActive() ? 'Paused' : 'Stopwatch';
+    $('#tProg').style.strokeDashoffset = 2*Math.PI*110 * (1 - (e % 3600e3)/3600e3);
+    $('#tRing').classList.remove('brk');
+    $('#tStart').innerHTML = s.running ? ic('pause',16)+'Pause' : swActive() ? ic('play',16)+'Resume' : ic('play',16)+'Start';
+    $('#swSave').disabled = e < 60000; $('#swReset').disabled = !swActive();
+    return;
+  }
   const rem = remainingMs(), tot = totalMs();
   if(timer.running) document.title = `${clock(rem)} · ${phaseName(timer.phase)}`;
   const el = $('#tTime'); if(!el) return;
@@ -1158,19 +1219,23 @@ function renderFocus(){
   return `
   <div class="focus-grid">
     <div class="card timer">
+      <div class="seg"><button data-f="mode" data-v="pomo" class="${isWatch()?'':'on'}">Pomodoro</button><button data-f="mode" data-v="watch" class="${isWatch()?'on':''}">Stopwatch</button></div>
       <div class="ring" id="tRing">
         <svg viewBox="0 0 240 240"><circle class="track" cx="120" cy="120" r="110"/><circle class="prog" id="tProg" cx="120" cy="120" r="110" stroke-dasharray="${C}" stroke-dashoffset="0"/></svg>
         <div class="center"><div class="phase" id="tPhase"></div><div class="time" id="tTime"></div>
-          <div class="rounds">${[...Array(f.longEvery)].map((_,k)=>`<i class="${k < timer.round - (timer.phase==='study'?1:0) ? 'on':''}"></i>`).join('')}</div></div>
+          <div class="rounds ${isWatch()?'hidden':''}">${[...Array(f.longEvery)].map((_,k)=>`<i class="${k < timer.round - (timer.phase==='study'?1:0) ? 'on':''}"></i>`).join('')}</div></div>
       </div>
       <div class="ctrls">
         <button class="btn primary big" id="tStart" data-f="start"></button>
       </div>
-      <div class="ctrls">
+      <div class="ctrls">${isWatch() ? `
+        <button class="btn small" id="swSave" data-f="swSave">${ic('check',15)}Finish &amp; save</button>
+        <button class="btn small" id="swReset" data-f="swReset">${ic('trash',15)}Discard</button>` : `
         <button class="btn small" data-f="skip">${ic('skip',15)}${timer.phase==='study'?'Skip to break':'Skip break'}</button>
-        <button class="btn small" id="tStop" data-f="stop">${ic('stop',15)}Stop</button>
+        <button class="btn small" id="tStop" data-f="stop">${ic('stop',15)}Stop</button>`}
         <button class="btn small" data-f="pip" title="Float the timer over other apps">${ic('pip',15)}Pop out</button>
       </div>
+      ${isWatch() ? `<p style="margin:0;font-size:12px;color:var(--muted);text-align:center">Counts up with no limit. Paused time isn't counted. Press <b>Finish &amp; save</b> to add it to your study records.</p>` : ''}
       <div style="width:100%">
         <label>Subject</label>
         <input type="text" id="fcSub" list="fcSubList" placeholder="What are you studying?" value="${esc(timer.subject)}">
@@ -1194,7 +1259,11 @@ function renderFocus(){
         <div class="bars-l">${days.map(x=>`<span>${parse(x).toLocaleDateString(undefined,{weekday:'narrow'})}</span>`).join('')}</div>
       </div>
       <div class="card">
-        <b>Timer settings</b>
+        <b>${isWatch() ? 'Stopwatch settings' : 'Timer settings'}</b>
+        ${isWatch() ? `
+        <label>Remind me to take a break every</label>
+        <div class="presets">${[[0,'Off'],[30,'30m'],[45,'45m'],[60,'1h'],[90,'1h 30m'],[120,'2h']].map(([v,l])=>`<button data-f="preset" data-k="swRemind" data-v="${v}" class="${f.swRemind===v?'on':''}">${l}</button>`).join('')}</div>
+        <p style="font-size:12px;color:var(--muted);margin:6px 0 0">The stopwatch keeps running — this is just a gentle nudge.</p>` : `
         <label>Focus length</label>
         <div class="num"><input type="number" id="fStudy" min="1" max="240" value="${f.study}"><span>minutes</span></div>
         <div class="presets">${preset('study',[15,25,30,45,50,60,90])}</div>
@@ -1204,10 +1273,10 @@ function renderFocus(){
         <div class="row">
           <div><label>Long break</label><div class="num"><input type="number" id="fLong" min="1" max="120" value="${f.longBrk}"><span>min</span></div></div>
           <div><label>Long break after</label><div class="num"><input type="number" id="fEvery" min="1" max="12" value="${f.longEvery}"><span>sessions</span></div></div>
-        </div>
+        </div>`}
         <label>Daily goal</label>
         <div class="num"><input type="number" id="fGoal" min="5" max="1440" step="5" value="${f.goal}"><span>minutes</span></div>
-        <div class="switch" style="margin-top:10px"><span>Auto-start the next session / break</span><input type="checkbox" id="fAuto" ${f.autoStart?'checked':''}></div>
+        <div class="switch ${isWatch()?'hidden':''}" style="margin-top:10px"><span>Auto-start the next session / break</span><input type="checkbox" id="fAuto" ${f.autoStart?'checked':''}></div>
         <div class="switch"><span>Sound &amp; vibration when time's up</span><input type="checkbox" id="fSound" ${f.sound?'checked':''}></div>
         ${alertStatus()}
         <div class="switch"><span>Show timer on lock screen &amp; notification bar<br><small style="color:var(--muted)">Keeps the timer alive when you leave the app</small></span><input type="checkbox" id="fNow" ${f.nowPlaying?'checked':''}></div>
@@ -1251,7 +1320,7 @@ function renderRecords(){
       <button class="btn small danger" data-f="delSel" ${recF.sel.size?'':'disabled'}>${ic('trash',15)}Delete</button></div>`;
   }
   const row = s => {
-    const st = s.manual ? 'Added manually' : s.completed ? '✓ Completed' : 'Stopped early';
+    const st = s.stopwatch ? 'Stopwatch' : s.manual ? 'Added manually' : s.completed ? '✓ Completed' : 'Stopped early';
     return `<div class="rec">
       ${recF.selecting ? `<input type="checkbox" data-sel="${s.id}" ${recF.sel.has(s.id)?'checked':''}>` : ''}
       <div class="body">
@@ -1322,20 +1391,27 @@ function exportCsv(){
   if(!list.length){ toast('No records to export'); return; }
   const q = v => `"${String(v??'').replace(/"/g,'""')}"`;
   const rows = [['Date','Start','End','Minutes','Subject','Topic','Note','Status']]
-    .concat(list.map(s => [ymd(new Date(s.start)), hm(s.start), hm(s.end), s.minutes, s.subject, s.topicTitle, s.note, s.manual?'Manual':s.completed?'Completed':'Stopped early']));
+    .concat(list.map(s => [ymd(new Date(s.start)), hm(s.start), hm(s.end), s.minutes, s.subject, s.topicTitle, s.note, s.stopwatch?'Stopwatch':s.manual?'Manual':s.completed?'Completed':'Stopped early']));
   download(`study-records-${today()}.csv`, '﻿' + rows.map(r=>r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-f]'); if(!el) return;
   const d = el.dataset, f = db.focus;
-  if(d.f==='start') startPause();
+  if(d.f==='start') primaryToggle();
+  if(d.f==='swSave') swSave();
+  if(d.f==='swReset') swDiscard();
+  if(d.f==='mode'){
+    if(d.v === timer.mode || (d.v==='pomo' && !isWatch())) return;
+    if(timer.running || isActive() || swActive()){ toast(isWatch() ? 'Save or discard the stopwatch first' : 'Stop the Pomodoro timer first'); return; }
+    timer.mode = d.v; saveTimer(); render();
+  }
   if(d.f==='skip') skipPhase();
   if(d.f==='pip') popOut();
   if(d.f==='testAlert'){ chime(); if(Notification?.permission==='granted') notify('Revise timer test', 'This is how you will be alerted when a session ends.', 'revise-focus', false); else toast('Sound played — desktop notifications are not turned on'); }
   if(d.f==='allowNotif'){ enableNotif(); }
   if(d.f==='stop') stopTimer();
-  if(d.f==='preset'){ f[d.k] = +d.v; save(); render(); }
+  if(d.f==='preset'){ f[d.k] = +d.v; save(); armClock(); render(); }
   if(d.f==='add') editSession();
   if(d.f==='edit') editSession(d.id);
   if(d.f==='saveSess') saveSession(d.id);
@@ -1377,15 +1453,15 @@ document.addEventListener('change', e => {
   if(e.target.dataset.sel){ const s = e.target.dataset.sel; e.target.checked ? recF.sel.add(s) : recF.sel.delete(s); refreshRecords(); }
 });
 // Timer heartbeat
-let wasRunning = timer.running;
+let wasRunning = anyRunning();
 armClock();
 setInterval(() => {
-  if(timer.running && Date.now() >= timer.endAt) finishPhase(timer.endAt);
+  checkTimers();
   updateTimerUI(); updateExternal();
-  if(wasRunning && !timer.running) updateBadge();
-  wasRunning = timer.running;
+  if(wasRunning && !anyRunning()) updateBadge();
+  wasRunning = anyRunning();
 }, 500);
-if(timer.running && Date.now() >= timer.endAt) setTimeout(() => finishPhase(timer.endAt), 0);
+if(!isWatch() && timer.running && Date.now() >= timer.endAt) setTimeout(() => finishPhase(timer.endAt), 0);
 
 /* ============ Pop-out timer + lock screen / notification bar ============ */
 /* 1) "Now Playing": a looping (silent or noise) audio track plus the Media Session API.
@@ -1415,7 +1491,7 @@ function noiseUrl(kind){
 }
 function nowPlayingFromGesture(){ // call from a click/tap so the browser allows audio
   if(!db.focus.nowPlaying) return;
-  if(!timer.running){ bgAudio?.pause(); updateMediaSession(true); return; }
+  if(!anyRunning()){ bgAudio?.pause(); updateMediaSession(true); return; }
   try{
     if(!bgAudio){ bgAudio = new Audio(); bgAudio.loop = true; bgAudio.preload = 'auto'; bgAudio.setAttribute('playsinline',''); }
     const kind = db.focus.noise || 'silent';
@@ -1433,13 +1509,28 @@ let msReady = false;
 function setupMediaSession(){
   if(msReady || !('mediaSession' in navigator)) return; msReady = true;
   const h = (a, fn) => { try{ navigator.mediaSession.setActionHandler(a, fn); }catch(e){} };
-  h('play', () => { if(!timer.running) startPause(); });
-  h('pause', () => { if(timer.running) startPause(); });
-  h('nexttrack', () => { skipPhase(); setTimeout(nowPlayingFromGesture, 50); });
-  h('stop', () => stopTimer());
+  h('play', () => { if(!anyRunning()) primaryToggle(); });
+  h('pause', () => { if(anyRunning()) primaryToggle(); });
+  h('nexttrack', () => { if(isWatch()) return; skipPhase(); setTimeout(nowPlayingFromGesture, 50); });
+  h('stop', () => isWatch() ? swSave() : stopTimer());
 }
 function updateMediaSession(force){
   if(!('mediaSession' in navigator) || !db.focus.nowPlaying) return;
+  if(isWatch()){
+    if(!swActive()){ if(npKey) stopNowPlaying(); return; }
+    const e = swElapsed(), s = sw(), key = ['w', s.running, Math.floor(e/60000), timer.subject].join('|');
+    if(force || key !== npKey){
+      npKey = key;
+      try{
+        navigator.mediaSession.metadata = new MediaMetadata({ title: `Stopwatch · ${fmtMin(Math.floor(e/60000))}${s.running?'':' (paused)'}`,
+          artist: timer.subject || 'Revise stopwatch', album: 'Revise',
+          artwork: [{src:'icon-192.png', sizes:'192x192', type:'image/png'},{src:'icon-512.png', sizes:'512x512', type:'image/png'}] });
+        navigator.mediaSession.playbackState = s.running ? 'playing' : 'paused';
+      }catch(err){}
+    }
+    try{ const dur = Math.max(3600, Math.ceil((e/1000 + 1)/3600)*3600); navigator.mediaSession.setPositionState({ duration: dur, position: Math.min(dur, e/1000), playbackRate: 1 }); }catch(err){}
+    return;
+  }
   if(!isActive() && timer.phase==='study' && !timer.running){ if(npKey) stopNowPlaying(); return; }
   const rem = remainingMs(), tot = totalMs(), minsLeft = Math.ceil(rem/60000);
   const key = [timer.phase, timer.running, minsLeft, timer.subject].join('|');
@@ -1475,16 +1566,24 @@ function prepPipVideo(){
     pipVideo = v;
   }catch(e){ pipVideo = null; }
 }
+function dispState(){
+  if(isWatch()){ const e = swElapsed(), s = sw();
+    return { label: s.running ? 'Studying' : swActive() ? 'Paused' : 'Stopwatch', time: hms(e), frac: (e % 3600e3)/3600e3,
+             primary: s.running ? 'Pause' : swActive() ? 'Resume' : 'Start', second: 'Save' }; }
+  const rem = remainingMs(), tot = totalMs();
+  return { label: phaseName(timer.phase) + (isActive() && !timer.running ? ' · paused' : ''), time: clock(rem), frac: 1 - rem/tot,
+           primary: timer.running ? 'Pause' : isActive() ? 'Resume' : 'Start', second: 'Skip' };
+}
 function drawPip(){
   if(!pipCtx) return;
-  const c = pipCtx, W = 480, H = 270, rem = remainingMs(), tot = totalMs();
+  const c = pipCtx, W = 480, H = 270, ds = dispState();
   c.fillStyle = '#000'; c.fillRect(0,0,W,H);
   c.textAlign = 'center'; c.fillStyle = '#8b8b8b'; c.font = '600 18px Inter, system-ui, sans-serif';
-  c.fillText((phaseName(timer.phase) + (isActive() && !timer.running ? ' · paused' : '')).toUpperCase().split('').join(String.fromCharCode(8202)), W/2, 62);
+  c.fillText(ds.label.toUpperCase().split('').join(String.fromCharCode(8202)), W/2, 62);
   c.fillStyle = '#fff'; c.shadowColor = 'rgba(255,255,255,.8)'; c.shadowBlur = 24;
-  c.font = '500 104px "JetBrains Mono", ui-monospace, monospace'; c.fillText(clock(rem), W/2, 165);
+  c.font = `500 ${ds.time.length > 5 ? 80 : 104}px "JetBrains Mono", ui-monospace, monospace`; c.fillText(ds.time, W/2, 165);
   c.shadowBlur = 0; c.fillStyle = '#222'; c.fillRect(60, 205, W-120, 4);
-  c.fillStyle = '#fff'; c.shadowBlur = 12; c.fillRect(60, 205, (W-120)*(1-rem/tot), 4); c.shadowBlur = 0;
+  c.fillStyle = '#fff'; c.shadowBlur = 12; c.fillRect(60, 205, (W-120)*ds.frac, 4); c.shadowBlur = 0;
   if(timer.subject){ c.fillStyle = '#8b8b8b'; c.font = '16px Inter, system-ui, sans-serif'; c.fillText(timer.subject.slice(0,40), W/2, 242); }
 }
 const PIP_CSS = `body{margin:0;background:#000;color:#fff;font-family:Inter,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;overflow:hidden}
@@ -1495,11 +1594,12 @@ const PIP_CSS = `body{margin:0;background:#000;color:#fff;font-family:Inter,syst
 .c button.p{border-color:#fff;box-shadow:0 0 6px rgba(255,255,255,.6)}.s{color:#8b8b8b;font-size:12px;margin-top:8px}`;
 function updatePipWindow(){
   if(!pipWin) return;
-  const d = pipWin.document, rem = remainingMs(), tot = totalMs();
-  d.getElementById('pp').textContent = phaseName(timer.phase) + (isActive() && !timer.running ? ' · paused' : '');
-  d.getElementById('pt').textContent = clock(rem);
-  d.getElementById('pb').style.width = (100*(1-rem/tot)) + '%';
-  d.getElementById('ps').textContent = timer.running ? 'Pause' : isActive() ? 'Resume' : 'Start';
+  const d = pipWin.document, ds = dispState();
+  d.getElementById('pp').textContent = ds.label;
+  d.getElementById('pt').textContent = ds.time;
+  d.getElementById('pb').style.width = (100*ds.frac) + '%';
+  d.getElementById('ps').textContent = ds.primary;
+  d.getElementById('pk').textContent = ds.second;
   d.getElementById('psub').textContent = timer.subject || '';
 }
 async function popOut(){
@@ -1512,8 +1612,8 @@ async function popOut(){
       const fl = d.createElement('link'); fl.rel = 'stylesheet'; fl.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono:wght@500&display=swap'; d.head.appendChild(fl);
       d.title = 'Revise timer';
       d.body.innerHTML = '<div class="w"><div class="ph" id="pp"></div><div class="t" id="pt"></div><div class="b"><div id="pb"></div></div><div class="c"><button class="p" id="ps"></button><button id="pk">Skip</button></div><div class="s" id="psub"></div></div>';
-      d.getElementById('ps').onclick = () => startPause();
-      d.getElementById('pk').onclick = () => skipPhase();
+      d.getElementById('ps').onclick = () => primaryToggle();
+      d.getElementById('pk').onclick = () => isWatch() ? swSave() : skipPhase();
       pipWin.addEventListener('pagehide', () => { pipWin = null; });
       updatePipWindow();
       return;
@@ -1535,8 +1635,8 @@ function updateExternal(){
   updatePipWindow();
   if(pipVideo && Date.now() - lastPipDraw > 450){ lastPipDraw = Date.now(); drawPip(); }
   // keep audio in step with the timer (pausing is always allowed; playing may need a tap)
-  if(bgAudio && !timer.running && !bgAudio.paused) bgAudio.pause();
-  if(bgAudio && timer.running && bgAudio.paused && db.focus.nowPlaying) bgAudio.play().catch(()=>{});
+  if(bgAudio && !anyRunning() && !bgAudio.paused) bgAudio.pause();
+  if(bgAudio && anyRunning() && bgAudio.paused && db.focus.nowPlaying) bgAudio.play().catch(()=>{});
   updateMediaSession(false);
 }
 
