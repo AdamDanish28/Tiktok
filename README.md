@@ -2,16 +2,40 @@
 
 A spaced repetition planner that works on phone and laptop. It installs as an app (PWA) and keeps working offline.
 
-Each topic you add gets reviews **1, 3, 7, 14 and 30 days** after the date you learned it.
+Revise doesn't use a fixed 1-3-7-14-30 schedule. Each topic gets its own schedule that adapts to how well you remember it,
+and each night you get a short plan that fits the time you actually have. Reviews don't pile up as "overdue".
+
+## How it works
+- **Tonight**: a plan sized to your time: 20 min on normal nights and 45 min on free days (Tue/Wed by default).
+  Once it knows your habits, it adjusts to how long you really spend. Press **Start here** to go through it one item at a time.
+  Anything that doesn't fit goes under **Later** (collapsed) and comes back when there's room.
+- **Quick check** (about 6 min, not a full re-study):
+  - recall the topic from memory, or answer your own check questions
+  - optionally peek at your notes
+  - rate it **Forgot / Shaky / Got it / Easy**. Each button shows when the next check will be
+  - then move on
+- **Adaptive gaps**:
+  - *Got it* multiplies the gap by 2.5 and *Easy* by 3.5
+  - *Shaky* grows it a little
+  - *Forgot* brings it back tomorrow
+  - remembering a topic you checked late counts in your favour
+  - topics you keep forgetting grow more slowly
+- **Fix list**:
+  - when you rate Forgot or Shaky, write the specific thing you missed. It becomes a fix item, so you don't have to relearn the whole lecture right away
+  - each night's plan includes one fix when there's time
+  - **Fix** starts the stopwatch tagged with that topic. Saving it marks the fix done, and the topic gets a quick re-check the next day
+- **Busy week?**: a 10-minute, checks-only plan for 7 days
+- **Do one more**: add another check when you're on a roll
+- **Late nights count**: the study day starts at 5 am by default, so studying at 2 am counts for the night before
+- **Subjects & exams**: set an exam date and every topic in that subject gets checked at least once more before it
+- **Split into parts**: break a heavy lecture into smaller topics, each with its own check
+- **Strength**: each topic shows New, Weak, Building, Solid or Strong. Topics can be filtered by strength, and the Stats tab shows memory by subject
 
 ## Features
-- **Topics** with subject, title, description/notes and the date you learned them
-- **Today screen**: overdue reviews, reviews due today and the next 7 days, plus your streak
-- **Calendar**: month view with coloured dots per subject. Tap a day to see its reviews
-- **Active recall review**: try to remember first, then reveal your notes and rate it 😣 Hard / 🙂 Okay / 😄 Easy.
-  A *Hard* rating adds an extra review tomorrow.
-- **Notifications**: a daily reminder at a time you choose, and a badge count on the app icon
-- **Calendar export (.ics)**: adds every review to Google Calendar, Apple Calendar or Outlook with an alarm, so reminders still arrive when the app is closed
+- **Topics**: subject, title, notes, optional check questions and the date learned
+- **Calendar**: month view with dots per subject, past checks and exam days
+- **Notifications**: a nightly reminder with tonight's plan, plus a badge count. The time is learned from when you usually start studying
+- **Calendar reminder (.ics)**: one repeating nightly event, so a reminder arrives even when the app is closed
 - **Focus timer (Pomodoro)**:
   - choose your own focus and break lengths, with presets or custom minutes
   - a long break after N sessions, optional auto-start and an alarm sound
@@ -22,9 +46,9 @@ Each topic you add gets reviews **1, 3, 7, 14 and 30 days** after the date you l
   - a daily goal, a streak, a 7-day chart and a per-subject time breakdown
   - **Stopwatch mode** for long sessions: it counts up with no limit and paused time isn't counted. **Finish & save** adds the time to your study records, and you can set an optional break reminder (every 30m to 2h)
   - "Study this" on a topic opens the timer with that topic already chosen
-- Search, a filter by subject and by status (in progress, completed, archived), plus archiving
-- **Stats**: reviews over the last 14 days, on-time %, how reviews felt, and progress by subject
-- Custom schedule (1-3-7-14-30 is the default), with an option to push later reviews back when you review late
+- Search, a filter by subject and by status (active, weak, strong, archived), plus archiving
+- **Stats**: checks over the last 14 days, how checks went, things fixed, time per check and memory by subject
+- Topics from the old 1-3-7-14-30 version are converted automatically
 - Backup export/import (JSON) to move data between devices
 - Black & white neon design (with an optional light mode), and keyboard shortcuts (`n` new topic, `Ctrl/Cmd+Enter` save, `Esc` close)
 
@@ -41,8 +65,8 @@ Each topic you add gets reviews **1, 3, 7, 14 and 30 days** after the date you l
 Web apps can't schedule a notification for an exact future time when they're fully closed.
 - Revise sends a notification at your reminder time if the app is open, or as soon as you open it.
 - On installed Android/Chrome it also tries a background check once or twice a day.
-- For reminders that **always** arrive, use **Settings → Export all reviews to calendar**, or **📅 Add to calendar** on a single topic.
-  Your phone's calendar then alerts you on each review day. Re-exporting updates the same events instead of duplicating them.
+- For a reminder that **always** arrives, use **Settings → Add nightly reminder to calendar**. This adds one event that repeats every night.
+  Re-importing it updates that same event instead of creating a duplicate.
 
 ## Sync between phone and laptop
 Revise keeps the same data on all your devices by storing it in a **private Gist on your own GitHub account**. There's no other server.

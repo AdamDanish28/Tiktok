@@ -1,5 +1,5 @@
 // Revise service worker: offline cache + background reminder checks
-const CACHE = 'revise-shell-v6';
+const CACHE = 'revise-shell-v7';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -31,16 +31,18 @@ async function backgroundCheck() {
   if (!res) return;
   const data = await res.json();
   if (!data.notify) return;
-  const now = new Date(); const today = ymd(now);
-  const [hh, mm] = (data.time || '08:00').split(':').map(Number);
-  if (now.getHours() * 60 + now.getMinutes() < hh * 60 + mm) return;
+  const ds = data.dayStart ?? 5;                       // late-night study counts for the previous day
+  const now = new Date(); const today = ymd(new Date(now - ds * 3600e3));
+  const sinceStart = d => ((d.getHours() - ds + 24) % 24) * 60 + d.getMinutes();
+  const [hh, mm] = (data.time || '23:00').split(':').map(Number);
+  if (sinceStart(now) < ((hh - ds + 24) % 24) * 60 + mm) return;
   if (data.last === today) return;
-  const due = data.pend.filter(p => p.due <= today);
+  const due = data.pend;
   if (!due.length) return;
   data.last = today;
   await cache.put('/__revise_due.json', new Response(JSON.stringify(data)));
   const names = due.slice(0, 3).map(d => d.title).join(', ');
-  await self.registration.showNotification(`📖 ${due.length} review${due.length > 1 ? 's' : ''} due`, {
+  await self.registration.showNotification(`Tonight: ${due.length} thing${due.length > 1 ? 's' : ''} to check`, {
     body: names + (due.length > 3 ? ` and ${due.length - 3} more` : ''),
     icon: 'icon-192.png', badge: 'icon-192.png', tag: 'revise-due'
   });

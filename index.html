@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Revise — Spaced Repetition</title>
-<meta name="description" content="Spaced repetition planner using the 1-3-7-14-30 schedule.">
+<meta name="description" content="Adaptive spaced repetition: a short nightly plan of quick checks, a fix list, and a study timer.">
 <meta name="theme-color" content="#000000">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -192,6 +192,31 @@ label{display:block;font-size:11px;color:var(--muted);margin:14px 0 6px;text-tra
 .seg button{border:none;background:none;color:var(--muted);padding:6px 16px;border-radius:999px;cursor:pointer;font-size:12px;letter-spacing:.12em;text-transform:uppercase;font-weight:600}
 .seg button.on{background:var(--accent);color:var(--on-accent);box-shadow:var(--glow)}
 .cap{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.12em}
+.rate{grid-template-columns:repeat(4,1fr)}
+.rate button small{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+@media (max-width:520px){.rate{grid-template-columns:repeat(2,1fr)}}
+.plan-head{margin-bottom:4px}
+.ph-top{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.ph-title{font-size:21px;font-weight:600;margin-top:2px;text-shadow:var(--tglow)}
+.ph-sub{color:var(--muted);font-size:13px;margin-top:2px}
+.ph-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.plan-head .big-num{font-size:20px;display:flex;align-items:center;gap:4px}
+.hint{color:var(--muted);font-size:13px;margin:10px 2px}
+.chip.muted{color:var(--muted)}
+.chip.exam{border-color:var(--accent);box-shadow:var(--glow-sm)}
+.item.fix{border-style:dashed}
+details.later{margin-top:22px}
+details.later summary{cursor:pointer;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.12em;font-weight:600;padding:4px 2px}
+details.later summary small{text-transform:none;letter-spacing:0;font-weight:400}
+.qs{margin:14px 0;padding-left:22px}.qs li{margin:6px 0}
+.recall{margin:14px 0;font-size:15px}
+.done-box{text-align:center;padding:10px 4px}
+.done-box .done-ic{filter:drop-shadow(0 0 8px rgba(255,255,255,.7))}
+.cal .d .dots i.ex{background:transparent;border:1.5px solid currentColor;border-radius:2px}
+.stage.lv0{background:var(--line)}.stage.lv1{background:var(--muted);opacity:.5}.stage.lv2{background:var(--muted)}.stage.lv3{background:var(--accent);opacity:.7}.stage.lv4{background:var(--accent);box-shadow:var(--glow-sm)}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:6px}
+.subj-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.subj-row{display:flex;gap:10px;align-items:center}.subj-row .chip{min-width:72px}.subj-row input{flex:1}
 </style>
 </head>
 <body>
@@ -207,7 +232,7 @@ label{display:block;font-size:11px;color:var(--muted);margin:14px 0 6px;text-tra
 <button class="fab" id="fab" title="Add topic" aria-label="Add topic" data-ic="plus"></button>
 
 <nav class="tabs">
-  <button data-tab="today" class="active"><span class="i" data-ic="home"></span>Today</button>
+  <button data-tab="today" class="active"><span class="i" data-ic="home"></span>Tonight</button>
   <button data-tab="focus"><span class="i" data-ic="timer"></span>Focus</button>
   <button data-tab="calendar"><span class="i" data-ic="calendar"></span>Calendar</button>
   <button data-tab="topics"><span class="i" data-ic="book"></span>Topics</button>
@@ -247,17 +272,60 @@ const ICONS = {
   select:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 12l3 3 5-6"/>'
 };
 const ic = (n, sz = 20) => `<svg class="ic" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]||''}</svg>`;
+/* ============ Dates ============ */
+// Late-night study counts for the previous day: the "day" starts at dayStartH (default 5 am).
+let dayStartH = 5;
+const pad = n => String(n).padStart(2,'0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parse = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate()+n); return ymd(d); };
+const dayOf = ts => ymd(new Date(ts - dayStartH*3600e3));
+const today = () => dayOf(Date.now());
+const diff = (a, b) => Math.round((parse(a) - parse(b)) / 86400000); // a - b in days
+const fmt = s => parse(s).toLocaleDateString(undefined, {weekday:'short', day:'numeric', month:'short'});
+const fmtLong = s => parse(s).toLocaleDateString(undefined, {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+function rel(s){
+  const n = diff(s, today());
+  if(n===0) return 'Today'; if(n===1) return 'Tomorrow'; if(n===-1) return 'Yesterday';
+  return n>0 ? `in ${n} days` : `${-n} days ago`;
+}
+const relIn = n => n<=0 ? 'today' : n===1 ? 'tomorrow' : `in ${n} days`;
+const agoDays = n => n<=0 ? 'today' : n===1 ? 'yesterday' : `${n} days ago`;
+const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36);
+
 /* ============ Storage ============ */
 const KEY = 'revise.v1';
 const DEFAULT = {
-  topics: [],
-  settings: { intervals:[1,3,7,14,30], reminderTime:'08:00', notify:false, shiftLate:false, theme:'dark' },
-  log: [], // {date, topicId, stage, rating}
-  // Pomodoro settings and study-session records
+  topics: [],   // {id, subject, title, description, prompts, learned, created, archived, s:{iv,due,last,reps,lapses}, checks:[...]}
+  fixes: [],    // {id, topicId, text, created, done}
+  settings: { reminderTime:'23:00', autoReminder:true, notify:false, theme:'dark',
+              dayStart:5, budgetNormal:20, budgetFree:45, freeDays:[2,3], adaptBudget:true, subjects:{}, busyUntil:null },
+  log: [],      // one entry per check: {id, date, at, topicId, stage:'check', rating, mins}
+  // Pomodoro / stopwatch settings and study-session records
   focus: { study:25, brk:5, longBrk:15, longEvery:4, autoStart:false, sound:true, goal:120, nowPlaying:true, noise:'silent', swRemind:0 },
-  sessions: [] // {id, start, end, minutes, subject, topicId, topicTitle, note, completed, manual}
+  sessions: [] // {id, start, end, minutes, subject, topicId, topicTitle, note, completed, manual, stopwatch}
 };
+/* Old topics used fixed 1-3-7-14-30 review dates. Convert them once into the adaptive schedule.
+   Deterministic, so every synced device converts the same way. */
+function migrateTopic(t){
+  if(t.s){ t.checks ||= []; return t; }
+  const done = (t.reviews||[]).filter(r => r.done).sort((a,b) => a.done.localeCompare(b.done));
+  const map = {hard:'shaky', ok:'good', easy:'easy'};
+  t.checks = done.map((r,k) => ({ id:t.id+'-m'+k, date:r.done, rating:map[r.rating]||'good', note:'', mins:0 }));
+  const learned = t.learned || ymd(new Date(t.created||Date.now()));
+  if(!done.length) t.s = { iv:1, due:addDays(learned, 1), last:null, reps:0, lapses:0 };
+  else {
+    const last = done[done.length-1];
+    const pending = (t.reviews||[]).filter(r => !r.done && !r.extra);
+    let iv = last.extra || last.rating==='hard' ? 1
+           : pending.length && typeof last.interval==='number' ? Math.max(1, pending[0].interval - last.interval) : 30;
+    t.s = { iv, due:addDays(last.done, iv), last:last.done, reps:done.length, lapses:0 };
+  }
+  delete t.reviews;
+  return t;
+}
 let db = load();
+dayStartH = db.settings.dayStart ?? 5;
 function load(){
   try{
     const raw = localStorage.getItem(KEY);
@@ -266,23 +334,28 @@ function load(){
   return normalize({});
 }
 function normalize(d){
-  return {...structuredClone(DEFAULT), ...d,
+  const out = {...structuredClone(DEFAULT), ...d,
     settings:{...DEFAULT.settings, ...(d.settings||{})},
     focus:{...DEFAULT.focus, ...(d.focus||{})},
+    topics: (Array.isArray(d.topics) ? d.topics : []).map(migrateTopic),
+    fixes: Array.isArray(d.fixes) ? d.fixes : [],
     sessions: Array.isArray(d.sessions) ? d.sessions : [],
     log: (Array.isArray(d.log) ? d.log : []).map(l => l.id ? l : {...l, id: Math.random().toString(36).slice(2,10)+(l.date||'')}),
     deleted: d.deleted || {}, meta: d.meta || {}};
+  if(out.settings.reminderTime === '08:00' && !d.settings?.rhythmSet) out.settings.reminderTime = '23:00'; // old default → your study time
+  out.settings.rhythmSet = true;
+  out.settings.subjects ||= {};
+  return out;
 }
 /* Change tracking for sync: every save() compares items with the last snapshot, stamps
    changed ones with `updated`, and records deleted ids as tombstones. */
-const SYNCED_SETTINGS = ['intervals','reminderTime','shiftLate'];
+const SYNCED_SETTINGS = ['reminderTime','autoReminder','dayStart','budgetNormal','budgetFree','freeDays','adaptBudget','subjects','busyUntil'];
 const pick = (o, keys) => Object.fromEntries(keys.map(k => [k, o[k]]));
 function sig(x){ const {updated, ...rest} = x; return JSON.stringify(rest); }
+const syncedItems = d => [...d.topics, ...d.sessions, ...d.log, ...d.fixes];
 function indexSnap(d){
   const m = new Map();
-  d.topics.forEach(x => m.set(x.id, sig(x)));
-  d.sessions.forEach(x => m.set(x.id, sig(x)));
-  d.log.forEach(x => m.set(x.id, sig(x)));
+  syncedItems(d).forEach(x => m.set(x.id, sig(x)));
   m.set('@settings', JSON.stringify(pick(d.settings, SYNCED_SETTINGS)));
   m.set('@focus', JSON.stringify(d.focus));
   return m;
@@ -290,7 +363,7 @@ function indexSnap(d){
 let snap = indexSnap(db);
 function stamp(){
   const now = Date.now(), seen = new Set();
-  for(const x of [...db.topics, ...db.sessions, ...db.log]){
+  for(const x of syncedItems(db)){
     seen.add(x.id);
     if(snap.get(x.id) !== sig(x)){ x.updated = now; delete db.deleted[x.id]; }
   }
@@ -300,79 +373,155 @@ function stamp(){
   snap = indexSnap(db);
 }
 function writeLocal(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){ toast('Could not save — storage is unavailable'); } }
-function save(){ stamp(); writeLocal(); scheduleSync(); }
+function save(){ dayStartH = db.settings.dayStart ?? 5; stamp(); writeLocal(); scheduleSync(); }
 
-/* ============ Dates ============ */
-const pad = n => String(n).padStart(2,'0');
-const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
-const parse = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
-const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate()+n); return ymd(d); };
-const today = () => ymd(new Date());
-const diff = (a, b) => Math.round((parse(a) - parse(b)) / 86400000); // a - b in days
-const fmt = s => parse(s).toLocaleDateString(undefined, {weekday:'short', day:'numeric', month:'short'});
-const fmtLong = s => parse(s).toLocaleDateString(undefined, {weekday:'long', day:'numeric', month:'long', year:'numeric'});
-function rel(s){
-  const n = diff(s, today());
-  if(n===0) return 'Today'; if(n===1) return 'Tomorrow'; if(n===-1) return 'Yesterday';
-  return n>0 ? `in ${n} days` : `${-n} days overdue`;
-}
-
-/* ============ Model ============ */
-const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36);
-function buildReviews(learned, intervals){
-  return intervals.map(i => ({ interval:i, due:addDays(learned, i), done:null, rating:null }));
-}
-function nextReview(t){ return t.reviews.find(r => !r.done); }
-function status(r){
-  if(r.done) return 'done';
-  const n = diff(r.due, today());
-  return n<0 ? 'over' : n===0 ? 'today' : 'up';
-}
+/* ============ Model: adaptive scheduling ============ */
+const CHECK_MIN = 6, FIX_MIN = 15, MAX_IV = 180;
+const RATING_LABEL = { forgot:'Forgot', shaky:'Shaky', good:'Got it', easy:'Easy' };
+const ratingLabel = r => RATING_LABEL[r] || ({hard:'Shaky', ok:'Got it'})[r] || '';
 function subjectColor(name){
   let h = 0; for(const c of (name||'').toLowerCase()) h = (h*31 + c.charCodeAt(0)) % 360;
   return `hsl(${h} 100% 66%)`;
 }
-function subjects(){ return [...new Set(db.topics.map(t => t.subject).filter(Boolean))].sort((a,b)=>a.localeCompare(b)); }
+function subjects(){
+  return [...new Set([...db.topics.map(t => t.subject), ...Object.keys(db.settings.subjects||{})].filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+}
 function getTopic(id){ return db.topics.find(t => t.id === id); }
+const activeTopics = () => db.topics.filter(t => !t.archived);
 
-function completeReview(topicId, idx, rating){
-  const t = getTopic(topicId); const r = t.reviews[idx];
+// Exams: days until the subject's next exam (null when none set or already past)
+function examIn(subject){
+  const e = db.settings.subjects?.[subject]?.exam; if(!e) return null;
+  const n = diff(e, today()); return n >= 0 ? n : null;
+}
+function sinceLast(t){ return Math.max(0, diff(today(), t.s.last || t.learned || today())); }
+
+/* How long until the next check, given how this one went.
+   - Forgot → tomorrow.  Shaky → a little longer than before.
+   - Got it / Easy → the gap grows 2.5× / 3.5×.
+   - Being late but still remembering counts in your favour (up to 3× the previous gap). */
+function nextIv(t, rating){
+  const s = t.s;
+  if(rating==='forgot') return 1;
+  if(!s.reps) return {shaky:1, good:3, easy:5}[rating];
+  if(rating==='shaky') return Math.max(2, Math.round(s.iv*1.2));
+  const base = Math.max(s.iv, Math.min(sinceLast(t), s.iv*3), 1); // lateness helps, but only up to 3× the old gap
+  let iv = Math.round(base * (rating==='easy' ? 3.5 : 2.5));
+  if(s.lapses >= 3) iv = Math.round(iv*0.8); // topics you keep forgetting grow more gently
+  return Math.min(MAX_IV, Math.max(2, iv));
+}
+// With an exam coming up, make sure every topic of that subject gets checked before it.
+function capForExam(t, iv){
+  const d = examIn(t.subject); if(d==null) return iv;
+  return Math.min(iv, Math.max(1, Math.floor(d/2)));
+}
+const plannedIv = (t, rating) => capForExam(t, nextIv(t, rating));
+
+// Memory strength, from how far apart checks have become
+function strength(t){ if(!t.s.reps) return 0; const iv = t.s.iv; return iv>=30 ? 4 : iv>=10 ? 3 : iv>=3 ? 2 : 1; }
+const STRENGTH = ['New', 'Weak', 'Building', 'Solid', 'Strong'];
+function strengthBar(t){
+  const n = strength(t);
+  return `<div class="stages" title="Memory: ${STRENGTH[n]}">${[1,2,3,4].map(i => `<div class="stage ${i<=n?'done':''}"></div>`).join('')}</div>`;
+}
+
+function doCheck(topicId, rating, note, mins){
+  const t = getTopic(topicId), td = today(), now = Date.now();
+  const prev = {...t.s};
+  const iv = plannedIv(t, rating);
+  t.s = { iv, due:addDays(td, iv), last:td, reps:t.s.reps+1, lapses:t.s.lapses + (rating==='forgot'?1:0) };
+  const check = { id:uid(), date:td, rating, note:note||'', mins:mins||0, prev };
+  let fix = null;
+  if(rating==='forgot' || (rating==='shaky' && note)){
+    fix = { id:uid(), topicId, text: note || `Go over ${t.title} again`, created:td, done:null };
+    db.fixes.push(fix); check.fixId = fix.id;
+  }
+  t.checks.push(check);
+  db.log.push({ id:check.id, date:td, at:now, topicId, stage:'check', rating, mins:mins||0 });
+  save();
+  return {t, check, fix, iv};
+}
+function undoCheck(topicId){
+  const t = getTopic(topicId), c = t?.checks.at(-1);
+  if(!c || !c.prev) return false;
+  t.s = c.prev; t.checks.pop();
+  db.log = db.log.filter(l => l.id !== c.id);
+  if(c.fixId) db.fixes = db.fixes.filter(f => f.id !== c.fixId);
+  save(); return true;
+}
+
+/* ---- Fix list: the specific things you got wrong ---- */
+const openFixes = () => db.fixes.filter(f => !f.done && getTopic(f.topicId) && !getTopic(f.topicId).archived)
+                                .sort((a,b) => a.created.localeCompare(b.created));
+function markFixed(id){
+  const f = db.fixes.find(x => x.id === id); if(!f) return;
+  f.done = today();
+  const t = getTopic(f.topicId), tom = addDays(today(), 1);
+  if(t && t.s.due > tom) t.s.due = tom; // quick re-check tomorrow to make sure the fix stuck
+  save();
+}
+
+/* ---- Tonight's plan ---- */
+const isBusy = () => !!db.settings.busyUntil && db.settings.busyUntil >= today();
+const isFreeDay = () => (db.settings.freeDays||[]).includes(parse(today()).getDay());
+// Median minutes of checks on the days you actually did some (last 14 days)
+function typicalMinutes(){
+  const from = addDays(today(), -14), td = today(), by = {};
+  db.log.filter(l => l.date >= from && l.date < td && l.mins).forEach(l => by[l.date] = (by[l.date]||0) + l.mins);
+  const v = Object.values(by).sort((a,b) => a-b);
+  return v.length >= 3 ? v[Math.floor(v.length/2)] : null;
+}
+function budget(){
+  if(isBusy()) return 10;
+  const s = db.settings;
+  let b = isFreeDay() ? s.budgetFree : s.budgetNormal;
+  const real = s.adaptBudget ? typicalMinutes() : null;
+  if(real) b = Math.round(((b + real) / 2) / 5) * 5; // drift towards what you really manage
+  return Math.max(10, Math.min(120, b));
+}
+function priority(t){
+  let p = Math.max(1, sinceLast(t)) / Math.max(1, t.s.iv);   // ≥ 1 once it's due
+  const last = t.checks.at(-1)?.rating;
+  if(last==='forgot') p *= 1.5; else if(last==='shaky') p *= 1.25;
+  if(!t.s.reps) p *= 1.2;
+  const d = examIn(t.subject); if(d!=null && d<=14) p *= 1 + (14-d)/7;
+  return p;
+}
+const dueTopics = () => { const td = today(); return activeTopics().filter(t => t.s.due <= td).sort((a,b) => priority(b) - priority(a)); };
+function doneTonight(){
   const td = today();
-  r.done = td; r.rating = rating;
-  // Shift the remaining reviews if done late and the setting is on
-  const late = diff(td, r.due);
-  if(db.settings.shiftLate && late > 0){
-    t.reviews.slice(idx+1).forEach(x => { if(!x.done) x.due = addDays(x.due, late); });
-  }
-  // "Hard" → add an extra review tomorrow (if one isn't already there)
-  if(rating === 'hard'){
-    const tom = addDays(td, 1);
-    const nxt = t.reviews.slice(idx+1).find(x => !x.done);
-    if(!nxt || nxt.due !== tom){
-      t.reviews.splice(idx+1, 0, { interval:'extra', due:tom, done:null, rating:null, extra:true, xid:uid() });
-    }
-  }
-  db.log.push({ id:uid(), date:td, topicId, stage:r.interval, rating });
-  save();
+  const checks = db.log.filter(l => l.date === td && l.stage === 'check').length;
+  const fixes = db.fixes.filter(f => f.done === td).length;
+  return { checks, fixes, mins: checks*CHECK_MIN + fixes*FIX_MIN };
 }
-function undoReview(topicId, idx){
-  const t = getTopic(topicId); const r = t.reviews[idx];
-  // remove the extra review this one added, if untouched
-  const n = t.reviews[idx+1];
-  if(r.rating==='hard' && n && n.extra && !n.done) t.reviews.splice(idx+1,1);
-  const li = db.log.map(l=>l.topicId+'|'+l.date+'|'+l.stage).lastIndexOf(topicId+'|'+r.done+'|'+r.interval);
-  if(li>=0) db.log.splice(li,1);
-  r.done = null; r.rating = null;
-  save();
+let extraPlan = 0; // "one more" presses tonight
+function tonightPlan(){
+  const B = budget(), done = doneTonight();
+  let left = Math.max(0, B - done.mins) + extraPlan*CHECK_MIN;
+  const due = dueTopics(), fixes = isBusy() ? [] : openFixes();
+  const items = [];
+  const reserveFix = fixes.length && done.fixes === 0 && left >= CHECK_MIN + FIX_MIN;
+  let checkRoom = reserveFix ? left - FIX_MIN : left;
+  for(const t of due){ if(checkRoom < CHECK_MIN) break; items.push({kind:'check', t, mins:CHECK_MIN}); checkRoom -= CHECK_MIN; }
+  if(reserveFix) items.push({kind:'fix', f:fixes[0], t:getTopic(fixes[0].topicId), mins:FIX_MIN});
+  const later = due.filter(t => !items.some(i => i.t === t));
+  return { B, done, items, later, fixes, mins: items.reduce((a,i) => a+i.mins, 0) };
 }
+const planChecks = () => tonightPlan().items.filter(i => i.kind === 'check');
 
-/* Every pending review, with its topic */
-function allPending(){
-  const out = [];
-  db.topics.forEach(t => t.reviews.forEach((r,i) => { if(!r.done) out.push({t, r, i}); }));
-  return out.sort((a,b) => a.r.due.localeCompare(b.r.due));
+/* ---- Reminder time that follows your habits ---- */
+const minsAfterDayStart = d => ((d.getHours() - dayStartH + 24) % 24) * 60 + d.getMinutes();
+function habitTime(){
+  const from = Date.now() - 14*864e5, firstByDay = {};
+  const stamps = [...db.log.filter(l => l.at).map(l => l.at), ...db.sessions.map(s => s.start)].filter(ts => ts >= from);
+  stamps.forEach(ts => { const k = dayOf(ts); if(!firstByDay[k] || ts < firstByDay[k]) firstByDay[k] = ts; });
+  const v = Object.values(firstByDay).map(ts => minsAfterDayStart(new Date(ts))).sort((a,b) => a-b);
+  if(v.length < 3) return null;
+  const m = Math.max(0, v[Math.floor(v.length/2)] - 15);          // 15 min before you usually start
+  const abs = (m + dayStartH*60) % 1440;
+  return `${pad(Math.floor(abs/60))}:${pad(Math.round(abs%60/5)*5 % 60)}`;
 }
-function dueNow(){ const td = today(); return allPending().filter(x => x.r.due <= td && !x.t.archived); }
+const reminderAt = () => (db.settings.autoReminder && habitTime()) || db.settings.reminderTime || '23:00';
 
 /* ============ UI helpers ============ */
 const $ = s => document.querySelector(s);
@@ -387,19 +536,26 @@ function toast(msg, undo){
   document.body.appendChild(el);
   setTimeout(()=>el.remove(), undo ? 6000 : 2600);
 }
-function stageLabel(r){ return r.extra ? 'Extra review' : `Day ${r.interval}`; }
 function chip(subject){
   if(!subject) return '';
   return `<span class="chip"><span class="dot" style="background:${subjectColor(subject)};color:${subjectColor(subject)}"></span>${esc(subject)}</span>`;
 }
-function stagesBar(t){
-  return `<div class="stages">${t.reviews.map(r => `<div class="stage ${status(r)}" title="${stageLabel(r)} · ${fmt(r.due)}"></div>`).join('')}</div>`;
+function examChip(subject){
+  const d = examIn(subject); if(d==null || d>30) return '';
+  return `<span class="chip exam">${d===0 ? 'Exam today' : `Exam in ${d}d`}</span>`;
+}
+const strengthChip = t => `<span class="chip">${STRENGTH[strength(t)]}</span>`;
+function lastText(t){
+  if(!t.s.reps) return `New · learned ${agoDays(diff(today(), t.learned || today()))}`;
+  const r = t.checks.at(-1)?.rating;
+  return `Last check ${agoDays(sinceLast(t))}${r ? ' · '+ratingLabel(r) : ''}`;
 }
 
 let tab = 'today';
-let calMonth = (()=>{ const d=new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
+let calMonth = (()=>{ const d=parse(today()); return new Date(d.getFullYear(), d.getMonth(), 1); })();
 let calSel = today();
 let topicFilter = { q:'', subject:'', state:'active' };
+let runMode = false; // "Start here": go through tonight's plan one item after another
 
 function render(){
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab===tab));
@@ -414,34 +570,34 @@ function render(){
   updateBadge();
 }
 
-/* ============ Today ============ */
-function reviewRow({t, r, i}){
-  const s = status(r);
-  const badge = s==='over' ? `<span class="badge over">${rel(r.due)}</span>` :
-                s==='today' ? `<span class="badge today">Due today</span>` :
-                `<span class="badge up">${fmt(r.due)}</span>`;
-  const canDo = s!=='up';
+/* ============ Tonight ============ */
+function checkRow(t, inPlan){
   return `<div class="card item">
     <div class="body" data-open="${t.id}" style="cursor:pointer">
       <div class="title">${esc(t.title)}</div>
-      ${t.description ? `<div class="desc">${esc(t.description)}</div>` : ''}
-      <div class="meta">${chip(t.subject)}<span class="chip">${stageLabel(r)}</span>${badge}</div>
+      <div class="meta">${chip(t.subject)}${examChip(t.subject)}<span class="chip muted">${lastText(t)}</span></div>
     </div>
-    <div class="actions">${canDo ? `<button class="btn primary small" data-review="${t.id}|${i}">Review</button>` :
-      `<button class="btn small" data-review="${t.id}|${i}">Review early</button>`}</div>
+    <div class="actions"><button class="btn ${inPlan?'primary':''} small" data-check="${t.id}">Check</button></div>
+  </div>`;
+}
+function fixRow(f, inPlan){
+  const t = getTopic(f.topicId);
+  return `<div class="card item fix">
+    <div class="body" data-fix="${f.id}" style="cursor:pointer">
+      <div class="title">${ic('edit',15)} ${esc(f.text)}</div>
+      <div class="meta">${chip(t?.subject)}<span class="chip muted">${esc(t?.title||'')}</span><span class="chip muted">since ${fmt(f.created)}</span></div>
+    </div>
+    <div class="actions">
+      <button class="btn ${inPlan?'primary':''} small" data-fixgo="${f.id}">${ic('timer',15)}Fix</button>
+      <button class="btn small" data-fixdone="${f.id}">${ic('check',15)}Fixed</button>
+    </div>
   </div>`;
 }
 function renderToday(){
   const td = today();
-  const seen = new Set(); // one card per topic: its earliest pending review
-  const pend = allPending().filter(x => !x.t.archived && !seen.has(x.t.id) && seen.add(x.t.id));
-  const over = pend.filter(x => x.r.due < td);
-  const due = pend.filter(x => x.r.due === td);
-  const week = pend.filter(x => x.r.due > td && x.r.due <= addDays(td, 7));
-  const doneToday = db.log.filter(l => l.date === td).length;
   let banner = '';
   if('Notification' in window && Notification.permission === 'default' && !db.settings.dismissedNotif){
-    banner = `<div class="banner"><div class="t">Turn on reminders so you get notified when reviews are due.</div>
+    banner = `<div class="banner"><div class="t">Turn on reminders so Revise can tell you tonight's plan.</div>
       <button class="btn primary small" data-act="enableNotif">Enable</button>
       <button class="btn ghost small" data-act="dismissNotif">Later</button></div>`;
   }
@@ -449,30 +605,157 @@ function renderToday(){
     return banner + `<div class="card empty">
       <div style="color:var(--text);filter:drop-shadow(0 0 8px rgba(255,255,255,.6))">${ic('calendar',44)}</div>
       <h2 style="margin:8px 0">Welcome to Revise</h2>
-      <p>Add something you learned today. You'll be reminded to review it after<br><b>${db.settings.intervals.join(' · ')}</b> days.</p>
+      <p>Add a topic after each lecture. Each night Revise gives you a short plan of <b>quick checks</b> that fits your time,<br>and it spaces them further apart as you remember them better.</p>
       <button class="btn primary" data-act="add">Add your first topic</button>
     </div>`;
   }
-  return banner + `
-  <div class="stats">
-    <div class="card stat"><div class="n" style="color:var(--bad)">${over.length}</div><div class="l">Overdue</div></div>
-    <div class="card stat"><div class="n" style="color:var(--warn)">${due.length}</div><div class="l">Due today</div></div>
-    <div class="card stat"><div class="n" style="color:var(--ok)">${doneToday}</div><div class="l">Reviewed today</div></div>
-    <div class="card stat"><div class="n">${ic('flame',22)}${streak()}</div><div class="l">Day streak</div></div>
-  </div>
-  ${over.length ? `<h2>Overdue</h2><div class="list">${over.map(reviewRow).join('')}</div>` : ''}
-  <h2>Today · ${fmt(td)}</h2>
-  ${due.length ? `<div class="list">${due.map(reviewRow).join('')}</div>` :
-    `<div class="card empty">${over.length ? 'Nothing new today — clear the overdue ones above.' : 'All caught up for today!'}</div>`}
-  <h2>Coming up this week</h2>
-  ${week.length ? `<div class="list">${week.map(reviewRow).join('')}</div>` : `<div class="card empty">No reviews in the next 7 days.</div>`}`;
+  const P = tonightPlan(), busy = isBusy();
+  const pct = Math.min(100, Math.round(P.done.mins / Math.max(1, P.B) * 100));
+  const doneTxt = P.done.checks || P.done.fixes
+    ? `${P.done.checks} check${P.done.checks===1?'':'s'}${P.done.fixes ? ` · ${P.done.fixes} fix${P.done.fixes>1?'es':''}` : ''} done` : 'Nothing done yet';
+  const head = `<div class="card plan-head">
+    <div class="ph-top">
+      <div><div class="cap">Tonight · ${fmt(td)}</div>
+        <div class="ph-title">${P.items.length ? `${P.items.length} thing${P.items.length>1?'s':''} · ~${P.mins} min` : P.done.mins ? 'Done for tonight' : 'Nothing due tonight'}</div>
+        <div class="ph-sub">${busy ? `Busy mode until ${fmt(db.settings.busyUntil)} · only the most important checks` : `${isFreeDay()?'Free day':'Normal day'} · ${P.B} min plan`} · ${doneTxt}</div></div>
+      <div class="big-num">${ic('flame',20)}${streak()}</div>
+    </div>
+    <div class="goal"><div style="width:${pct}%"></div></div>
+    <div class="ph-btns">
+      ${P.items.length ? `<button class="btn primary" data-act="startRun">${ic('play',15)}Start here</button>` : ''}
+      ${!P.items.length && P.later.length ? `<button class="btn primary" data-act="more">${ic('plus',15)}Do one more</button>` : ''}
+      <button class="btn small ghost" data-act="${busy?'unbusy':'busy'}">${busy ? 'End busy mode' : 'Busy week?'}</button>
+    </div>
+  </div>`;
+  const plan = P.items.length ? `<h2>Tonight's plan</h2><div class="list">${P.items.map(i => i.kind==='fix' ? fixRow(i.f, true) : checkRow(i.t, true)).join('')}</div>
+      <p class="hint">A check is quick: recall it, rate it, move on — about ${CHECK_MIN} minutes. Don't relearn the whole lecture; anything you missed goes to the Fix list.</p>`
+    : P.done.mins ? `<div class="card empty">${ic('check',28)}<br>That's tonight done. Anything you didn't get to just waits — no pile-up, no penalty.</div>` : '';
+  const otherFixes = P.fixes.filter(f => !P.items.some(i => i.f === f));
+  const fixes = otherFixes.length ? `<h2>Fix list · ${otherFixes.length}</h2><div class="list">${otherFixes.slice(0,5).map(f => fixRow(f)).join('')}</div>
+      ${otherFixes.length>5 ? `<p class="hint">+${otherFixes.length-5} more in the topics they belong to.</p>` : ''}` : '';
+  const later = P.later.length ? `<details class="later"><summary>Later · ${P.later.length} topic${P.later.length>1?'s':''} waiting <small>(safe to leave — they come back when there's room)</small></summary>
+      <div class="list" style="margin-top:10px">${P.later.map(t => checkRow(t)).join('')}</div></details>` : '';
+  const soon = activeTopics().filter(t => t.s.due > td && t.s.due <= addDays(td, 7)).sort((a,b) => a.s.due.localeCompare(b.s.due));
+  const upcoming = `<h2>Coming up this week</h2>${soon.length ? `<div class="card recs">${soon.map(t => `<div class="rec" data-open="${t.id}" style="cursor:pointer">
+      <div class="body"><b>${esc(t.title)}</b><div class="tm">${esc(t.subject||'')}${t.subject?' · ':''}${STRENGTH[strength(t)]}</div></div><span class="cap">${rel(t.s.due)}</span></div>`).join('')}</div>`
+    : `<div class="card empty">Nothing else this week.</div>`}`;
+  return banner + head + plan + fixes + later + upcoming;
 }
 function streak(){
-  const days = new Set(db.log.map(l => l.date));
+  const days = new Set([...db.log.map(l => l.date), ...db.fixes.filter(f=>f.done).map(f=>f.done)]);
   let d = today(), n = 0;
-  if(!days.has(d)) d = addDays(d, -1); // today not done yet doesn't break the streak
+  if(!days.has(d)) d = addDays(d, -1); // tonight not done yet doesn't break the streak
   while(days.has(d)){ n++; d = addDays(d, -1); }
   return n;
+}
+
+/* ============ Quick check ============ */
+let checkOpened = 0;
+function checkModal(id){
+  const t = getTopic(id); if(!t) return;
+  checkOpened = Date.now();
+  const qs = (t.prompts||'').split('\n').map(s=>s.trim()).filter(Boolean);
+  const prompt = qs.length
+    ? `<ol class="qs">${qs.map(q => `<li>${linkify(esc(q))}</li>`).join('')}</ol>`
+    : `<p class="recall">Without looking: write down or say out loud the main ideas of <b>${esc(t.title)}</b>. Then do one quick question if you have one.</p>`;
+  const opt = r => { const iv = plannedIv(t, r); return relIn(iv); };
+  openModal(`<div style="display:flex;gap:8px;align-items:flex-start">
+      <div style="flex:1"><div class="cap">Quick check${runMode ? ' · plan' : ''}</div><h3>${esc(t.title)}</h3>
+      <div class="meta" style="display:flex;gap:6px;flex-wrap:wrap">${chip(t.subject)}${strengthChip(t)}<span class="chip muted">${lastText(t)}</span></div></div>
+      <button class="icon-btn" data-m="cancel" aria-label="Close">${ic('close')}</button>
+    </div>
+    <div id="ckStep1">
+      ${prompt}
+      <button class="btn" id="reveal" style="width:100%">${ic('eye',16)}Show my notes</button>
+      <div id="notes" class="hidden card" style="margin-top:10px;white-space:pre-wrap;word-break:break-word">${t.description ? linkify(esc(t.description)) : '<i>No notes for this topic — check against your lecture slides.</i>'}</div>
+      <p style="margin:16px 0 0;font-weight:600">How did it go?</p>
+      <div class="rate">
+        <button data-rate="forgot" data-id="${id}"><b>Forgot</b><small>again ${opt('forgot')}</small></button>
+        <button data-rate="shaky" data-id="${id}"><b>Shaky</b><small>next ${opt('shaky')}</small></button>
+        <button data-rate="good" data-id="${id}"><b>Got it</b><small>next ${opt('good')}</small></button>
+        <button data-rate="easy" data-id="${id}"><b>Easy</b><small>next ${opt('easy')}</small></button>
+      </div>
+    </div>
+    <div id="ckStep2" class="hidden">
+      <p style="font-weight:600;margin:16px 0 0">What did you miss?</p>
+      <p class="hint" style="margin-top:4px">Be specific (e.g. “carry out of a full adder”). It goes on your Fix list — fix it later, not now.</p>
+      <input type="text" id="ckMiss" placeholder="The bit you got wrong or couldn't remember">
+      <div class="foot"><button class="btn" data-m="ckSkip">Skip</button><button class="btn primary" data-m="ckSave">Save</button></div>
+    </div>`);
+  $('#reveal').onclick = () => { $('#notes').classList.remove('hidden'); $('#reveal').classList.add('hidden'); };
+  checkPending = { id, rating:null };
+}
+let checkPending = null;
+function rateCheck(id, rating){
+  checkPending = { id, rating };
+  if(rating==='forgot' || rating==='shaky'){
+    $('#ckStep1').classList.add('hidden'); $('#ckStep2').classList.remove('hidden');
+    $('#ckStep2 p').textContent = rating==='forgot' ? 'What did you forget?' : 'Which part was shaky?';
+    $('#ckMiss').focus(); return;
+  }
+  finishCheck('');
+}
+function finishCheck(note){
+  const {id, rating} = checkPending || {}; if(!rating) return;
+  checkPending = null;
+  const mins = Math.max(1, Math.min(60, Math.round((Date.now() - checkOpened) / 60000)));
+  const {t, fix, iv} = doCheck(id, rating, note, mins);
+  const nextItem = runMode ? tonightPlan().items[0] : null;
+  pendingRender = true;
+  openModal(`<div class="done-box">
+      <div class="done-ic">${ic('check',40)}</div>
+      <h3>Done.</h3>
+      <p>Next check on <b>${esc(t.title)}</b> ${relIn(iv)} (${fmt(t.s.due)}).</p>
+      ${fix ? `<p class="hint">“${esc(fix.text)}” is on your Fix list. <b>Don't relearn it now</b> — fix just that bit when you have time.</p>`
+            : `<p class="hint">No need to go back over the lecture — you remembered it. Move on.</p>`}
+    </div>
+    <div class="foot">
+      <button class="btn ghost" data-m="undoCheck" data-id="${t.id}">Undo</button>
+      ${fix ? `<button class="btn" data-fixgo="${fix.id}">${ic('timer',15)}Fix it now</button>` : ''}
+      ${nextItem ? `<button class="btn primary" data-m="runNext">Next in plan →</button>` : `<button class="btn primary" data-m="cancel">${runMode ? 'Finish' : 'Close'}</button>`}
+    </div>`);
+  if(!nextItem) runMode = false;
+}
+function runNext(){
+  const it = tonightPlan().items[0];
+  if(!it){ runMode = false; closeModal(); toast('Plan done for tonight'); return; }
+  if(it.kind==='fix') fixModal(it.f.id); else checkModal(it.t.id);
+}
+
+/* ============ Fix list ============ */
+function fixModal(id){
+  const f = db.fixes.find(x => x.id === id); if(!f) return;
+  const t = getTopic(f.topicId);
+  pendingRender = true;
+  openModal(`<div style="display:flex;gap:8px;align-items:flex-start">
+      <div style="flex:1"><div class="cap">Fix${runMode ? ' · plan' : ''}</div><h3>${esc(f.text)}</h3>
+      <div class="meta" style="display:flex;gap:6px;flex-wrap:wrap">${chip(t?.subject)}<span class="chip muted">${esc(t?.title||'')}</span><span class="chip muted">added ${fmt(f.created)}</span></div></div>
+      <button class="icon-btn" data-m="cancel" aria-label="Close">${ic('close')}</button>
+    </div>
+    <p class="hint" style="margin-top:12px">Open the slides at just this part, redo one example or question, then mark it fixed. Revise will check it again tomorrow.</p>
+    <label>Edit</label><input type="text" id="fxText" value="${esc(f.text)}">
+    <div class="foot">
+      <button class="btn danger" data-m="fixDel" data-id="${f.id}">Delete</button>
+      <button class="btn" data-fixgo="${f.id}">${ic('timer',15)}Start fixing</button>
+      <button class="btn primary" data-fixdone="${f.id}">${ic('check',15)}Mark fixed</button>
+    </div>`);
+  $('#fxText').addEventListener('change', e => { const v = e.target.value.trim(); if(v){ f.text = v; save(); } });
+}
+// Opens the stopwatch tagged with the topic; saving it offers to mark the fix done.
+function startFix(id){
+  const f = db.fixes.find(x => x.id === id); if(!f) return;
+  const t = getTopic(f.topicId);
+  if(anyRunning()){ toast('A timer is already running — finish it first'); return; }
+  if(!isWatch() && isActive()){ toast('Finish or reset the Pomodoro first'); return; }
+  timer.mode = 'watch'; timer.subject = t?.subject || ''; timer.topicId = t?.id || ''; timer.fixId = f.id;
+  timer.note = 'Fix: ' + f.text;
+  runMode = false; closeModal(); tab = 'focus';
+  swToggle(); render(); scrollTo(0,0);
+  toast('Stopwatch running — press Finish & save when it\'s fixed');
+}
+function fixDone(id){
+  markFixed(id); render();
+  toast('Fixed — quick check tomorrow', () => { const f = db.fixes.find(x=>x.id===id); if(f){ f.done = null; save(); render(); } });
 }
 
 /* ============ Calendar ============ */
@@ -480,18 +763,25 @@ function renderCalendar(){
   const y = calMonth.getFullYear(), m = calMonth.getMonth();
   const first = new Date(y, m, 1);
   const start = new Date(first); start.setDate(1 - ((first.getDay()+6)%7)); // Monday start
-  const byDay = {};
-  db.topics.filter(t=>!t.archived).forEach(t => t.reviews.forEach((r,i) => { (byDay[r.due] ||= []).push({t,r,i}); }));
-  const td = today();
+  const td = today(), byDay = {};
+  const add = (d, x) => (byDay[d] ||= []).push(x);
+  activeTopics().forEach(t => add(t.s.due < td ? td : t.s.due, {kind:'plan', t}));
+  db.topics.forEach(t => t.checks.forEach(c => add(c.date, {kind:'done', t, c})));
+  Object.entries(db.settings.subjects||{}).forEach(([s, v]) => v?.exam && add(v.exam, {kind:'exam', s}));
   let cells = '';
   for(let k=0;k<42;k++){
     const d = new Date(start); d.setDate(start.getDate()+k);
     const s = ymd(d); const items = byDay[s] || [];
-    const dots = items.slice(0,6).map(x => `<i style="background:${x.r.done ? 'var(--muted)' : subjectColor(x.t.subject)};color:${x.r.done ? 'transparent' : subjectColor(x.t.subject)}"></i>`).join('');
+    const dots = items.slice(0,6).map(x => x.kind==='exam' ? `<i class="ex" style="color:${subjectColor(x.s)}"></i>`
+      : `<i style="background:${x.kind==='done' ? 'var(--muted)' : subjectColor(x.t.subject)};color:${x.kind==='done' ? 'transparent' : subjectColor(x.t.subject)}"></i>`).join('');
     cells += `<button class="d ${d.getMonth()!==m?'out':''} ${s===td?'today':''} ${s===calSel?'sel':''}" data-day="${s}">
       <span class="num">${d.getDate()}</span><span class="dots">${dots}</span>${items.length>6?`<span class="cnt">+${items.length-6}</span>`:''}</button>`;
   }
-  const sel = (byDay[calSel]||[]);
+  const sel = byDay[calSel] || [];
+  const rows = sel.map(x => x.kind==='exam' ? `<div class="card item"><div class="body"><div class="title">${esc(x.s)} exam</div><div class="meta">${chip(x.s)}</div></div></div>`
+    : x.kind==='done' ? `<div class="card item"><div class="body" data-open="${x.t.id}" style="cursor:pointer"><div class="title">${esc(x.t.title)}</div>
+        <div class="meta">${chip(x.t.subject)}<span class="badge done">✓ ${ratingLabel(x.c.rating)}${x.c.mins?` · ${x.c.mins} min`:''}</span></div></div></div>`
+    : checkRow(x.t, calSel===td)).join('');
   return `<div class="card">
     <div class="cal-head">
       <button class="icon-btn" data-cal="-1">‹</button>
@@ -502,111 +792,128 @@ function renderCalendar(){
     <div class="cal">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<div class="dow">${x}</div>`).join('')}${cells}</div>
   </div>
   <h2>${fmtLong(calSel)}</h2>
-  ${sel.length ? `<div class="list">${sel.map(x => x.r.done ? doneRow(x) : reviewRow(x)).join('')}</div>` : `<div class="card empty">No reviews on this day.</div>`}`;
+  ${calSel===td && sel.some(x=>x.kind==='plan') ? `<p class="hint">Everything due by now is shown here. Tonight's plan picks what fits your time.</p>` : ''}
+  ${rows ? `<div class="list">${rows}</div>` : `<div class="card empty">Nothing on this day.</div>`}`;
 }
-function doneRow({t,r,i}){
-  return `<div class="card item"><div class="body" data-open="${t.id}" style="cursor:pointer">
-    <div class="title">${esc(t.title)}</div>
-    <div class="meta">${chip(t.subject)}<span class="chip">${stageLabel(r)}</span><span class="badge done">✓ Reviewed ${fmt(r.done)}${r.rating?` · ${rateEmoji(r.rating)}`:''}</span></div>
-  </div></div>`;
-}
-const rateEmoji = r => ({easy:'Easy', ok:'Okay', hard:'Hard'})[r] || '';
 
 /* ============ Topics ============ */
 function renderTopics(){
   const subs = subjects();
   let list = db.topics.slice();
   const q = topicFilter.q.trim().toLowerCase();
-  if(q) list = list.filter(t => (t.title+' '+t.description+' '+t.subject).toLowerCase().includes(q));
+  if(q) list = list.filter(t => (t.title+' '+(t.description||'')+' '+(t.subject||'')).toLowerCase().includes(q));
   if(topicFilter.subject) list = list.filter(t => t.subject === topicFilter.subject);
-  if(topicFilter.state==='active') list = list.filter(t => !t.archived && nextReview(t));
-  if(topicFilter.state==='mastered') list = list.filter(t => !nextReview(t));
-  if(topicFilter.state==='archived') list = list.filter(t => t.archived);
-  list.sort((a,b) => (nextReview(a)?.due || '9999').localeCompare(nextReview(b)?.due || '9999') || b.learned.localeCompare(a.learned));
+  const st = topicFilter.state;
+  if(st==='active') list = list.filter(t => !t.archived);
+  if(st==='weak') list = list.filter(t => !t.archived && strength(t) <= 1);
+  if(st==='strong') list = list.filter(t => !t.archived && strength(t) >= 3);
+  if(st==='archived') list = list.filter(t => t.archived);
+  list.sort((a,b) => (a.archived - b.archived) || a.s.due.localeCompare(b.s.due) || (b.learned||'').localeCompare(a.learned||''));
   return `<div class="toolbar">
     <input type="search" id="q" placeholder="Search topics…" value="${esc(topicFilter.q)}">
     <select id="fs"><option value="">All subjects</option>${subs.map(s=>`<option ${s===topicFilter.subject?'selected':''}>${esc(s)}</option>`).join('')}</select>
     <select id="fstate">
-      ${[['active','In progress'],['mastered','Completed'],['archived','Archived'],['all','All']].map(([v,l])=>`<option value="${v}" ${v===topicFilter.state?'selected':''}>${l}</option>`).join('')}
+      ${[['active','Active'],['weak','Weak / new'],['strong','Solid & strong'],['archived','Archived'],['all','All']].map(([v,l])=>`<option value="${v}" ${v===st?'selected':''}>${l}</option>`).join('')}
     </select>
   </div>
   ${list.length ? `<div class="list">${list.map(topicRow).join('')}</div>` : `<div class="card empty">No topics here yet.</div>`}`;
 }
 function topicRow(t){
-  const n = nextReview(t);
-  const done = t.reviews.filter(r=>r.done).length;
-  const badge = n ? `<span class="badge ${status(n)}">${status(n)==='up' ? 'Next: '+fmt(n.due) : rel(n.due)}</span>` : `<span class="badge done">✓ Completed</span>`;
+  const td = today(), nf = db.fixes.filter(f => f.topicId===t.id && !f.done).length;
+  const badge = t.archived ? `<span class="badge done">Archived</span>`
+    : t.s.due <= td ? `<span class="badge today">Due</span>` : `<span class="badge up">Next: ${fmt(t.s.due)}</span>`;
   return `<div class="card item" data-open="${t.id}" style="cursor:pointer">
     <div class="body">
-      <div class="title">${t.pinned?'':''}${esc(t.title)}</div>
+      <div class="title">${esc(t.title)}</div>
       ${t.description ? `<div class="desc">${esc(t.description)}</div>` : ''}
-      <div class="meta">${chip(t.subject)}${badge}<span class="chip">${done}/${t.reviews.length} reviews</span></div>
-      ${stagesBar(t)}
+      <div class="meta">${chip(t.subject)}${badge}${strengthChip(t)}${nf ? `<span class="chip">${nf} to fix</span>` : ''}${examChip(t.subject)}</div>
+      ${strengthBar(t)}
     </div>
   </div>`;
 }
 
 /* ============ Stats ============ */
 function renderStats(){
-  const total = db.topics.length;
-  const allR = db.topics.flatMap(t => t.reviews);
-  const doneR = allR.filter(r=>r.done);
-  const onTime = doneR.filter(r => r.done <= r.due).length;
-  const mastered = db.topics.filter(t => !nextReview(t)).length;
-  const td = today();
+  const act = activeTopics(), td = today();
+  const checks = db.log.length;
+  const fixed = db.fixes.filter(f => f.done).length;
+  const timed = db.log.filter(l => l.mins);
+  const avg = timed.length ? Math.round(timed.reduce((a,l)=>a+l.mins,0) / timed.length) : null;
   const days = [...Array(14)].map((_,k) => addDays(td, k-13));
-  const counts = days.map(d => db.log.filter(l=>l.date===d).length);
+  const counts = days.map(d => db.log.filter(l=>l.date===d).length + db.fixes.filter(f=>f.done===d).length);
   const max = Math.max(1, ...counts);
-  const rc = {easy:0, ok:0, hard:0}; db.log.forEach(l => { if(rc[l.rating]!=null) rc[l.rating]++; });
+  const rc = {forgot:0, shaky:0, good:0, easy:0};
+  const norm = r => ({hard:'shaky', ok:'good'})[r] || r;
+  db.log.forEach(l => { const r = norm(l.rating); if(rc[r]!=null) rc[r]++; });
   const subs = subjects().map(s => {
-    const ts = db.topics.filter(t=>t.subject===s); const rs = ts.flatMap(t=>t.reviews);
-    return {s, n:ts.length, pct: rs.length ? Math.round(rs.filter(r=>r.done).length/rs.length*100) : 0};
-  });
+    const ts = act.filter(t => t.subject===s);
+    const by = [0,0,0,0,0]; ts.forEach(t => by[strength(t)]++);
+    return {s, n:ts.length, by, ex:examIn(s)};
+  }).filter(x => x.n);
+  const tm = typicalMinutes();
   return `<div class="stats">
-    <div class="card stat"><div class="n">${total}</div><div class="l">Topics</div></div>
-    <div class="card stat"><div class="n">${doneR.length}</div><div class="l">Reviews done</div></div>
-    <div class="card stat"><div class="n">${doneR.length ? Math.round(onTime/doneR.length*100) : 0}%</div><div class="l">On time</div></div>
-    <div class="card stat"><div class="n">${mastered}</div><div class="l">Completed all reviews</div></div>
+    <div class="card stat"><div class="n">${act.length}</div><div class="l">Active topics</div></div>
+    <div class="card stat"><div class="n">${checks}</div><div class="l">Checks done</div></div>
+    <div class="card stat"><div class="n">${fixed}</div><div class="l">Things fixed</div></div>
+    <div class="card stat"><div class="n">${avg ?? '–'}${avg!=null?'<small style="font-size:14px">m</small>':''}</div><div class="l">Avg per check</div></div>
   </div>
+  ${tm ? `<p class="hint">On nights you revise you usually spend about <b>${tm} min</b> on checks — the plan adapts to that.</p>` : ''}
   <h2>Last 14 days</h2>
   <div class="card">
     <div class="bars">${counts.map((c,k)=>`<div style="height:${c/max*100}%" title="${fmt(days[k])}: ${c}"></div>`).join('')}</div>
     <div class="bars-l">${days.map(d=>`<span>${parse(d).getDate()}</span>`).join('')}</div>
   </div>
-  <h2>How it felt</h2>
+  <h2>How checks went</h2>
   <div class="card"><div class="row" style="text-align:center">
-    <div><div class="big-num">${rc.easy}</div><div class="cap">Easy</div></div>
-    <div><div class="big-num">${rc.ok}</div><div class="cap">Okay</div></div>
-    <div><div class="big-num">${rc.hard}</div><div class="cap">Hard</div></div>
+    ${Object.keys(rc).map(k => `<div><div class="big-num">${rc[k]}</div><div class="cap">${RATING_LABEL[k]}</div></div>`).join('')}
   </div></div>
-  <h2>By subject</h2>
+  <h2>Memory by subject</h2>
   ${subs.length ? `<div class="list">${subs.map(x=>`<div class="card">
-     <div style="display:flex;justify-content:space-between;align-items:center">${chip(x.s)}<small>${x.n} topic${x.n>1?'s':''} · ${x.pct}%</small></div>
-     <div class="stages"><div class="stage done" style="flex:${x.pct}"></div><div class="stage" style="flex:${100-x.pct}"></div></div></div>`).join('')}</div>`
+     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">${chip(x.s)}<small>${x.n} topic${x.n>1?'s':''}${x.ex!=null?` · exam in ${x.ex}d`:''}</small></div>
+     <div class="stages">${x.by.map((c,i)=>c?`<div class="stage lv${i}" style="flex:${c}" title="${STRENGTH[i]}: ${c}"></div>`:'').join('')}</div>
+     <div class="legend">${x.by.map((c,i)=>c?`<span>${STRENGTH[i]} ${c}</span>`:'').join('')}</div></div>`).join('')}</div>`
    : `<div class="card empty">Add topics with a subject to see a breakdown.</div>`}`;
 }
 
 /* ============ Settings ============ */
+const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 function renderSettings(){
   const s = db.settings;
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  const ht = habitTime();
+  const subs = subjects();
   return `<div class="settings">
   ${renderSyncCard()}
   <div class="card">
-    <b>Notifications</b>
-    <p>Status: <b>${perm==='granted'?'Allowed':perm==='denied'?'Blocked in browser settings':perm==='unsupported'?'Not supported in this browser':'Not enabled yet'}</b></p>
-    <div class="switch"><span>Daily reminder</span><input type="checkbox" id="sNotify" ${s.notify?'checked':''}></div>
-    <label>Reminder time</label><input type="time" id="sTime" value="${s.reminderTime}">
-    <p>Browser notifications fire when Revise is open or installed on your device. For reminders that <b>always</b> arrive — even when the app is closed — add your reviews to your phone/laptop calendar:</p>
-    <div class="row" style="margin-top:8px"><button class="btn" data-act="icsAll">${ic('calendar',16)}Export reviews to calendar (.ics)</button></div>
-    <div class="row" style="margin-top:8px"><button class="btn" data-act="testNotif">Send a test notification</button></div>
+    <b>Study rhythm</b>
+    <p>Tonight's plan is sized to fit the time you have. Late-night study before the day start counts for the previous day.</p>
+    <label>A new day starts at</label>
+    <select id="sDay">${[0,1,2,3,4,5,6,7,8].map(h=>`<option value="${h}" ${h===s.dayStart?'selected':''}>${pad(h)}:00${h===5?' (default)':''}</option>`).join('')}</select>
+    <div class="row">
+      <div><label>Normal night</label><div class="num"><input type="number" id="sBudN" min="10" max="120" step="5" value="${s.budgetNormal}"><span>min</span></div></div>
+      <div><label>Free day</label><div class="num"><input type="number" id="sBudF" min="10" max="120" step="5" value="${s.budgetFree}"><span>min</span></div></div>
+    </div>
+    <label>Free days</label>
+    <div class="presets">${[1,2,3,4,5,6,0].map(d=>`<button data-freeday="${d}" class="${s.freeDays.includes(d)?'on':''}">${DOW[d]}</button>`).join('')}</div>
+    <div class="switch" style="margin-top:10px"><span>Adapt the plan to how long I really spend</span><input type="checkbox" id="sAdapt" ${s.adaptBudget?'checked':''}></div>
+    <div class="switch"><span>Busy mode ${isBusy()?`(until ${fmt(s.busyUntil)})`:''} — 10 min plan, checks only</span><input type="checkbox" id="sBusy" ${isBusy()?'checked':''}></div>
   </div>
   <div class="card">
-    <b>Schedule</b>
-    <p>Days after learning when each review is due. Applies to new topics.</p>
-    <input type="text" id="sInt" value="${s.intervals.join(', ')}">
-    <div class="row" style="margin-top:8px"><button class="btn small" data-act="resetInt">Reset to 1, 3, 7, 14, 30</button></div>
-    <div class="switch" style="margin-top:8px"><span>If I review late, push the remaining reviews back by the same number of days</span><input type="checkbox" id="sShift" ${s.shiftLate?'checked':''}></div>
+    <b>Subjects &amp; exams</b>
+    <p>Set an exam date and every topic in that subject gets checked at least once more before it.</p>
+    <div class="subj-list">${subs.map(n => `<div class="subj-row">${chip(n)}<input type="date" data-exam="${esc(n)}" value="${esc(s.subjects?.[n]?.exam||'')}">
+      ${db.topics.some(t=>t.subject===n) ? '' : `<button class="icon-btn" data-delsub="${esc(n)}" title="Remove">${ic('close',16)}</button>`}</div>`).join('') || '<p>No subjects yet.</p>'}</div>
+    <div class="row" style="margin-top:10px"><input type="text" id="newSub" placeholder="Add a subject, e.g. HCI"><button class="btn" data-act="addSub" style="flex:0 0 auto">${ic('plus',15)}Add</button></div>
+  </div>
+  <div class="card">
+    <b>Notifications</b>
+    <p>Status: <b>${perm==='granted'?'Allowed':perm==='denied'?'Blocked in browser settings':perm==='unsupported'?'Not supported in this browser':'Not enabled yet'}</b></p>
+    <div class="switch"><span>Nightly reminder with tonight's plan</span><input type="checkbox" id="sNotify" ${s.notify?'checked':''}></div>
+    <div class="switch"><span>Pick the time from when I usually study${s.autoReminder ? ` — ${ht ? `now <b>${reminderAt()}</b>` : 'learning your habits (needs ~3 nights)'}` : ''}</span><input type="checkbox" id="sAuto" ${s.autoReminder?'checked':''}></div>
+    <label>${s.autoReminder ? 'Fallback time' : 'Reminder time'}</label><input type="time" id="sTime" value="${s.reminderTime}">
+    <p>Browser notifications only show while Revise is open or installed. For a reminder that <b>always</b> arrives, add one nightly calendar event:</p>
+    <div class="row" style="margin-top:8px"><button class="btn" data-act="icsAll">${ic('calendar',16)}Add nightly reminder to calendar (.ics)</button></div>
+    <div class="row" style="margin-top:8px"><button class="btn" data-act="testNotif">Send a test notification</button></div>
   </div>
   <div class="card">
     <b>Backup file</b>
@@ -638,32 +945,36 @@ function openModal(html){
   $('#mbg').addEventListener('click', e => { if(e.target.id==='mbg') closeModal(); });
   const f = $('#modalRoot [autofocus]'); if(f && matchMedia('(min-width:700px)').matches) f.focus();
 }
-function closeModal(){ $('#modalRoot').innerHTML=''; if(pendingRender){ pendingRender=false; render(); } }
+function closeModal(){
+  if(!$('#modalRoot').innerHTML) return;
+  $('#modalRoot').innerHTML=''; checkPending = null; runMode = false;
+  if(pendingRender){ pendingRender=false; render(); }
+}
 
 function editTopic(id){
   const t = id ? getTopic(id) : null;
   const subs = subjects();
   openModal(`<h3>${t?'Edit topic':'New topic'}</h3>
     <label>Subject</label>
-    <input type="text" id="fSub" list="subList" placeholder="e.g. Biology" value="${esc(t?.subject||topicFilter.subject||'')}">
+    <input type="text" id="fSub" list="subList" placeholder="e.g. CSO" value="${esc(t?.subject||topicFilter.subject||'')}">
     <datalist id="subList">${subs.map(s=>`<option value="${esc(s)}">`).join('')}</datalist>
     <label>Topic / title</label>
-    <input type="text" id="fTitle" placeholder="e.g. Cell respiration" value="${esc(t?.title||'')}" autofocus>
-    <label>Description / notes</label>
-    <textarea id="fDesc" placeholder="Key points, page numbers, links, questions to test yourself…">${esc(t?.description||'')}</textarea>
+    <input type="text" id="fTitle" placeholder="e.g. Half & full adders" value="${esc(t?.title||'')}" autofocus>
+    <label>Notes</label>
+    <textarea id="fDesc" placeholder="Key points, slide numbers, links…">${esc(t?.description||'')}</textarea>
+    <label>Check questions <small style="text-transform:none;letter-spacing:0">(optional, one per line)</small></label>
+    <textarea id="fQs" style="min-height:70px" placeholder="e.g. Draw a full adder from two half adders">${esc(t?.prompts||'')}</textarea>
     <label>Date learned</label>
     <input type="date" id="fDate" value="${t?.learned||today()}">
-    <label>Review dates</label>
-    <div class="preview" id="fPrev"></div>
-    ${t?'<p style="font-size:12px;color:var(--muted)">Changing the date learned recalculates reviews that are not done yet.</p>':''}
+    <p class="hint" id="fPrev"></p>
     <div class="foot">
       <button class="btn" data-m="cancel">Cancel</button>
       <button class="btn primary" data-m="saveTopic" data-id="${t?.id||''}">${t?'Save':'Add topic'}</button>
     </div>`);
   const upd = () => {
-    const d = $('#fDate').value || today();
-    const ints = t ? t.reviews.filter(r=>!r.extra).map(r=>r.interval) : db.settings.intervals;
-    $('#fPrev').innerHTML = ints.map(i => `<span class="chip">Day ${i} · ${fmt(addDays(d,i))}</span>`).join('');
+    if(t && t.s.reps){ $('#fPrev').textContent = `Next check ${rel(t.s.due).toLowerCase()} (${fmt(t.s.due)}).`; return; }
+    const d = addDays($('#fDate').value || today(), 1);
+    $('#fPrev').textContent = `First quick check: ${fmt(d < today() ? today() : d)}. After that the gap grows as you remember it.`;
   };
   $('#fDate').addEventListener('input', upd); upd();
 }
@@ -672,63 +983,69 @@ function saveTopic(id){
   if(!title){ toast('Please enter a title'); $('#fTitle').focus(); return; }
   const subject = $('#fSub').value.trim();
   const description = $('#fDesc').value.trim();
+  const prompts = $('#fQs').value.trim();
   const learned = $('#fDate').value || today();
   if(id){
     const t = getTopic(id);
-    if(learned !== t.learned){
-      t.reviews.forEach(r => { if(!r.done && !r.extra) r.due = addDays(learned, r.interval); });
-      t.learned = learned;
-    }
-    Object.assign(t, {title, subject, description});
+    if(learned !== t.learned && !t.s.reps) t.s.due = addDays(learned, 1);
+    Object.assign(t, {title, subject, description, prompts, learned});
     toast('Saved');
   } else {
-    db.topics.push({ id:uid(), title, subject, description, learned, created:Date.now(), reviews:buildReviews(learned, db.settings.intervals) });
-    toast(`Added — first review ${rel(addDays(learned, db.settings.intervals[0])).toLowerCase()}`);
+    db.topics.push({ id:uid(), title, subject, description, prompts, learned, created:Date.now(),
+      s:{ iv:1, due:addDays(learned, 1), last:null, reps:0, lapses:0 }, checks:[] });
+    toast(`Added — first check ${rel(addDays(learned, 1)).toLowerCase()}`);
   }
   save(); closeModal(); render();
 }
 
 function showTopic(id){
   const t = getTopic(id); if(!t) return;
+  const fx = db.fixes.filter(f => f.topicId===t.id && !f.done);
+  const hist = t.checks.slice().reverse();
   openModal(`<div style="display:flex;gap:8px;align-items:flex-start">
-      <div style="flex:1"><h3>${esc(t.title)}</h3><div class="meta" style="display:flex;gap:6px;flex-wrap:wrap">${chip(t.subject)}<span class="chip">Learned ${fmt(t.learned)}</span></div></div>
+      <div style="flex:1"><h3>${esc(t.title)}</h3><div class="meta" style="display:flex;gap:6px;flex-wrap:wrap">${chip(t.subject)}${strengthChip(t)}${examChip(t.subject)}<span class="chip muted">Learned ${fmt(t.learned)}</span></div></div>
       <button class="icon-btn" data-m="cancel" aria-label="Close">${ic('close')}</button>
     </div>
+    ${strengthBar(t)}
+    <p style="margin:12px 0 0">${t.archived ? 'Archived — not scheduled.' : `Next check: <b>${t.s.due <= today() ? 'now' : fmt(t.s.due)}</b> <span class="cap">${t.s.due <= today() ? '' : rel(t.s.due)}</span>`}</p>
     ${t.description ? `<div style="white-space:pre-wrap;margin-top:12px;word-break:break-word">${linkify(esc(t.description))}</div>` : ''}
-    <div class="timeline">${t.reviews.map((r,i)=>{
-      const s = status(r);
-      return `<div class="tl">
-        <span class="badge ${s}">${s==='done'?'✓':s==='over'?'!':s==='today'?'•':'○'}</span>
-        <div class="when"><b>${stageLabel(r)}</b> — ${fmt(r.due)}
-          <small>${r.done ? `Reviewed ${fmt(r.done)} ${r.rating?'· '+rateEmoji(r.rating):''}` : rel(r.due)}</small></div>
-        ${r.done ? `<button class="btn small ghost" data-m="undo" data-id="${t.id}" data-i="${i}">Undo</button>`
-                 : `<button class="btn small ${s==='up'?'':'primary'}" data-review="${t.id}|${i}">Review</button>`}
-      </div>`;}).join('')}</div>
+    ${t.prompts ? `<div class="cap" style="margin-top:14px">Check questions</div><ol class="qs">${t.prompts.split('\n').filter(s=>s.trim()).map(q=>`<li>${linkify(esc(q))}</li>`).join('')}</ol>` : ''}
+    ${fx.length ? `<div class="cap" style="margin-top:14px">To fix</div><div class="timeline">${fx.map(f=>`<div class="tl"><div class="when" data-fix="${f.id}" style="cursor:pointer">${esc(f.text)}<small>since ${fmt(f.created)}</small></div>
+        <button class="btn small" data-fixdone="${f.id}">${ic('check',14)}Fixed</button></div>`).join('')}</div>` : ''}
+    <div class="cap" style="margin-top:14px">History</div>
+    <div class="timeline">${hist.length ? hist.map((c,k)=>`<div class="tl">
+        <span class="badge ${c.rating==='forgot'||c.rating==='shaky'?'today':'done'}">${ratingLabel(c.rating)}</span>
+        <div class="when">${fmt(c.date)}<small>${c.mins?c.mins+' min':''}${c.note?(c.mins?' · ':'')+esc(c.note):''}</small></div>
+        ${k===0 && c.prev ? `<button class="btn small ghost" data-m="undoCheck" data-id="${t.id}">Undo</button>` : ''}
+      </div>`).join('') : '<p class="hint">No checks yet.</p>'}</div>
     <div class="foot">
       <button class="btn danger" data-m="delete" data-id="${t.id}">Delete</button>
       <button class="btn" data-m="archive" data-id="${t.id}">${t.archived?'Unarchive':'Archive'}</button>
-      <button class="btn" data-m="ics" data-id="${t.id}">${ic('calendar',16)}Calendar</button>
+      <button class="btn" data-m="split" data-id="${t.id}">Split into parts</button>
       <button class="btn" data-m="studyThis" data-id="${t.id}">${ic('timer',16)}Study this</button>
-      <button class="btn primary" data-m="edit" data-id="${t.id}">Edit</button>
+      <button class="btn" data-m="edit" data-id="${t.id}">${ic('edit',16)}Edit</button>
+      ${t.archived ? '' : `<button class="btn primary" data-check="${t.id}">Check now</button>`}
     </div>`);
 }
 const linkify = s => s.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
 
-function reviewModal(id, i){
-  const t = getTopic(id); const r = t.reviews[i];
-  openModal(`<h3>Review: ${esc(t.title)}</h3>
-    <div class="meta" style="display:flex;gap:6px;flex-wrap:wrap">${chip(t.subject)}<span class="chip">${stageLabel(r)}</span><span class="chip">Due ${fmt(r.due)}</span></div>
-    <p style="color:var(--muted);font-size:13px;margin-top:12px">Try to recall the key points from memory first, then reveal your notes.</p>
-    <button class="btn" id="reveal" style="width:100%">${ic('eye',16)}Reveal notes</button>
-    <div id="notes" class="hidden card" style="margin-top:10px;white-space:pre-wrap;word-break:break-word">${t.description ? linkify(esc(t.description)) : '<i>No notes for this topic.</i>'}</div>
-    <p style="margin:16px 0 0;font-weight:600">How well did you remember it?</p>
-    <div class="rate">
-      <button data-rate="hard" data-id="${id}" data-i="${i}"><b>Hard</b><small style="color:var(--muted)">+ extra review tomorrow</small></button>
-      <button data-rate="ok" data-id="${id}" data-i="${i}"><b>Okay</b><small style="color:var(--muted)">on schedule</small></button>
-      <button data-rate="easy" data-id="${id}" data-i="${i}"><b>Easy</b><small style="color:var(--muted)">nailed it</small></button>
-    </div>
-    <div class="foot"><button class="btn" data-m="cancel">Cancel</button></div>`);
-  $('#reveal').onclick = () => { $('#notes').classList.remove('hidden'); $('#reveal').classList.add('hidden'); };
+// A heavy lecture becomes a few smaller topics, each checked on its own.
+function splitModal(id){
+  const t = getTopic(id);
+  openModal(`<h3>Split “${esc(t.title)}”</h3>
+    <p class="hint">Heavy lecture? Split it into parts so each check stays quick. One part per line.</p>
+    <textarea id="spParts" placeholder="Analysis procedure&#10;Half & full adder&#10;Parallel adders" autofocus></textarea>
+    <div class="switch"><span>Archive the original topic</span><input type="checkbox" id="spArch" checked></div>
+    <div class="foot"><button class="btn" data-m="cancel">Cancel</button><button class="btn primary" data-m="doSplit" data-id="${t.id}">Split</button></div>`);
+}
+function doSplit(id){
+  const t = getTopic(id);
+  const parts = $('#spParts').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  if(parts.length < 2){ toast('Enter at least two parts, one per line'); return; }
+  parts.forEach(p => db.topics.push({ id:uid(), title:`${t.title} — ${p}`, subject:t.subject, description:t.description||'', prompts:'',
+    learned:t.learned, created:Date.now(), s:{...t.s}, checks:[] }));
+  if($('#spArch').checked) t.archived = true;
+  save(); closeModal(); render(); toast(`Split into ${parts.length} topics`);
 }
 
 /* ============ Calendar export (.ics) ============ */
@@ -736,27 +1053,19 @@ function icsEscape(s){ return String(s||'').replace(/\\/g,'\\\\').replace(/\n/g,
 function fold(line){ // RFC 5545: 75-octet lines
   const out=[]; while(line.length>73){ out.push(line.slice(0,73)); line=' '+line.slice(73); } out.push(line); return out.join('\r\n');
 }
-function buildIcs(topics){
-  const [hh,mm] = db.settings.reminderTime.split(':');
-  const stamp = new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
-  const L = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Revise//Spaced Repetition//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Revise reviews'];
-  let n = 0;
-  topics.forEach(t => t.reviews.forEach((r,i) => {
-    if(r.done) return;
-    n++;
-    const d = r.due.replace(/-/g,'');
-    L.push('BEGIN:VEVENT',
-      `UID:${t.id}-${r.extra?'x'+(r.xid||i):r.interval}@revise`,
-      `DTSTAMP:${stamp}`,
-      `DTSTART:${d}T${hh}${mm}00`,
-      'DURATION:PT20M',
-      fold(`SUMMARY:${icsEscape(`Review: ${t.title}${t.subject?' ('+t.subject+')':''} — ${stageLabel(r)}`)}`),
-      fold(`DESCRIPTION:${icsEscape((t.description||'') + `\n\nLearned ${t.learned}. ${stageLabel(r)} of the ${db.settings.intervals.join('-')} schedule.`)}`),
-      'BEGIN:VALARM','ACTION:DISPLAY',fold(`DESCRIPTION:${icsEscape('Review: '+t.title)}`),'TRIGGER:PT0M','END:VALARM',
-      'END:VEVENT');
-  }));
-  L.push('END:VCALENDAR');
-  return {text: L.join('\r\n'), n};
+// One repeating nightly event: the calendar reminds you, Revise works out what to do.
+function buildIcs(){
+  const [hh,mm] = reminderAt().split(':');
+  const now = new Date(), st = now.toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
+  const url = location.origin + location.pathname;
+  const L = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Revise//Spaced Repetition//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Revise',
+    'BEGIN:VEVENT', 'UID:revise-nightly@revise', `DTSTAMP:${st}`, `DTSTART:${ymd(now).replace(/-/g,'')}T${hh}${mm}00`,
+    `DURATION:PT${db.settings.budgetNormal}M`, 'RRULE:FREQ=DAILY',
+    fold(`SUMMARY:${icsEscape('Revise — tonight\'s plan')}`),
+    fold(`DESCRIPTION:${icsEscape('Open Revise and press Start here: ' + url)}`), fold(`URL:${url}`),
+    'BEGIN:VALARM','ACTION:DISPLAY',fold(`DESCRIPTION:${icsEscape('Revise — tonight\'s plan')}`),'TRIGGER:PT0M','END:VALARM',
+    'END:VEVENT','END:VCALENDAR'];
+  return L.join('\r\n');
 }
 function download(name, text, type){
   const a = document.createElement('a');
@@ -764,11 +1073,9 @@ function download(name, text, type){
   a.download = name; document.body.appendChild(a); a.click();
   setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
-function exportIcs(topics, name){
-  const {text, n} = buildIcs(topics);
-  if(!n){ toast('No upcoming reviews to export'); return; }
-  download(name, text, 'text/calendar');
-  toast(`Exported ${n} review${n>1?'s':''} — open the file to add them to your calendar`);
+function exportIcs(){
+  download('revise-nightly.ics', buildIcs(), 'text/calendar');
+  toast(`Nightly reminder at ${reminderAt()} — open the file to add it to your calendar`);
 }
 
 /* ============ Notifications ============ */
@@ -782,24 +1089,24 @@ async function notify(title, body, tag='revise-due', sticky=false){
   try{ new Notification(title, opts); return true; }catch(e){ return false; }
 }
 async function enableNotif(){
-  if(!('Notification' in window)){ toast('Notifications are not supported here. Use the calendar export instead.'); return; }
+  if(!('Notification' in window)){ toast('Notifications are not supported here. Use the calendar reminder instead.'); return; }
   const p = await Notification.requestPermission();
   if(p==='granted'){ db.settings.notify = true; save(); toast('Reminders enabled'); checkReminder(true); registerPeriodic(); }
   else toast('Notifications were not allowed');
   render();
 }
 function dueSummary(){
-  const d = dueNow();
-  if(!d.length) return null;
-  const names = d.slice(0,3).map(x=>x.t.title).join(', ');
-  return { title:`${d.length} review${d.length>1?'s':''} due`, body: names + (d.length>3?` and ${d.length-3} more`:'') };
+  const P = tonightPlan();
+  if(!P.items.length) return null;
+  const names = P.items.slice(0,3).map(i => i.kind==='fix' ? 'fix: '+i.f.text : i.t.title).join(', ');
+  return { title:`Tonight: ${P.items.length} thing${P.items.length>1?'s':''} · ~${P.mins} min`, body: names + (P.items.length>3?` and ${P.items.length-3} more`:'') };
 }
-// Fires once per day, after the reminder time, while the app is open/opened.
+const toMin = hm => { const [h,m] = hm.split(':').map(Number); return ((h - dayStartH + 24) % 24) * 60 + m; };
+// Fires once per study day, after the reminder time, while the app is open/opened.
 function checkReminder(force){
   if(!db.settings.notify) return;
-  const now = new Date(); const td = today();
-  const [hh,mm] = db.settings.reminderTime.split(':').map(Number);
-  const after = now.getHours()*60+now.getMinutes() >= hh*60+mm;
+  const td = today();
+  const after = minsAfterDayStart(new Date()) >= toMin(reminderAt());
   if(!force && (!after || db.settings.lastNotified === td)) return;
   const s = dueSummary();
   if(s){ notify(s.title, s.body); db.settings.lastNotified = td; save(); }
@@ -812,16 +1119,17 @@ async function registerPeriodic(){
     }
   }catch(e){}
 }
-// Share due data with the service worker so background checks can notify.
+// Share tonight's plan with the service worker so background checks can notify.
 async function syncToSW(){
   try{
     const cache = await caches.open('revise-data');
-    const pend = allPending().filter(x=>!x.t.archived).map(x => ({due:x.r.due, title:x.t.title}));
-    await cache.put('/__revise_due.json', new Response(JSON.stringify({pend, notify:db.settings.notify, time:db.settings.reminderTime, last:db.settings.lastNotified})));
+    const td = today();
+    const pend = tonightPlan().items.map(i => ({due:td, title: i.kind==='fix' ? 'fix: '+i.f.text : i.t.title}));
+    await cache.put('/__revise_due.json', new Response(JSON.stringify({pend, notify:db.settings.notify, time:reminderAt(), dayStart:dayStartH, last:db.settings.lastNotified})));
   }catch(e){}
 }
 function updateBadge(){
-  const n = dueNow().length;
+  const n = tonightPlan().items.length;
   try{ if('setAppBadge' in navigator){ n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } }catch(e){}
   document.title = n ? `(${n}) Revise` : 'Revise — Spaced Repetition';
   syncToSW();
@@ -829,50 +1137,72 @@ function updateBadge(){
 
 /* ============ Events ============ */
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-tab],[data-act],[data-open],[data-review],[data-m],[data-rate],[data-cal],[data-day]');
+  const el = e.target.closest('[data-tab],[data-act],[data-open],[data-check],[data-fix],[data-fixgo],[data-fixdone],[data-m],[data-rate],[data-cal],[data-day],[data-freeday],[data-delsub]');
   if(!el) return;
   const d = el.dataset;
   if(d.tab){ tab = d.tab; render(); scrollTo(0,0); return; }
-  if(d.review){ e.stopPropagation(); const [id,i] = d.review.split('|'); reviewModal(id, +i); return; }
-  if(d.rate){
-    completeReview(d.id, +d.i, d.rate); closeModal(); render();
-    const t = getTopic(d.id); const n = nextReview(t);
-    toast(n ? `Nice! Next review ${rel(n.due).toLowerCase()} (${fmt(n.due)})` : 'All reviews complete for this topic!');
-    return;
-  }
+  if(d.check){ e.stopPropagation(); checkModal(d.check); return; }
+  if(d.rate){ rateCheck(d.id, d.rate); return; }
+  if(d.fixgo){ e.stopPropagation(); startFix(d.fixgo); return; }
+  if(d.fixdone){ e.stopPropagation();
+    if(runMode){ markFixed(d.fixdone); runNext(); return; }
+    closeModal(); fixDone(d.fixdone); return; }
+  if(d.fix){ fixModal(d.fix); return; }
   if(d.open){ showTopic(d.open); return; }
   if(d.cal!=null){
-    if(d.cal==='0'){ const n=new Date(); calMonth=new Date(n.getFullYear(), n.getMonth(),1); calSel=today(); }
+    if(d.cal==='0'){ const n=parse(today()); calMonth=new Date(n.getFullYear(), n.getMonth(),1); calSel=today(); }
     else calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth()+(+d.cal), 1);
     render(); return;
   }
   if(d.day){ calSel = d.day; const p=parse(d.day); if(p.getMonth()!==calMonth.getMonth()) calMonth=new Date(p.getFullYear(),p.getMonth(),1); render(); return; }
+  if(d.freeday!=null){
+    const n = +d.freeday, s = db.settings;
+    s.freeDays = s.freeDays.includes(n) ? s.freeDays.filter(x=>x!==n) : [...s.freeDays, n].sort();
+    save(); render(); return;
+  }
+  if(d.delsub){ delete db.settings.subjects[d.delsub]; db.settings.subjects = {...db.settings.subjects}; save(); render(); return; }
   if(d.m){
     const t = d.id && getTopic(d.id);
     if(d.m==='cancel') closeModal();
+    if(d.m==='ckSave') finishCheck($('#ckMiss').value.trim());
+    if(d.m==='ckSkip') finishCheck('');
+    if(d.m==='runNext') runNext();
+    if(d.m==='undoCheck'){
+      if(undoCheck(d.id)){ const wasRun = runMode; runMode = false; closeModal(); render(); toast('Check undone');
+        if(wasRun){ runMode = true; checkModal(d.id); } }
+    }
+    if(d.m==='fixDel'){ db.fixes = db.fixes.filter(f => f.id!==d.id); save(); closeModal(); render(); toast('Removed from Fix list'); }
     if(d.m==='studyThis'){
-      if(timer.running){ toast('A timer is already running'); }
-      else { timer.subject = t.subject||''; timer.topicId = t.id; saveTimer(); }
+      if(anyRunning()){ toast('A timer is already running'); }
+      else { timer.subject = t.subject||''; timer.topicId = t.id; timer.fixId = ''; saveTimer(); }
       closeModal(); tab='focus'; render(); scrollTo(0,0);
     }
     if(d.m==='saveTopic') saveTopic(d.id);
     if(d.m==='edit') editTopic(d.id);
-    if(d.m==='undo'){ undoReview(d.id, +d.i); showTopic(d.id); render(); }
+    if(d.m==='split') splitModal(d.id);
+    if(d.m==='doSplit') doSplit(d.id);
     if(d.m==='archive'){ t.archived = !t.archived; save(); closeModal(); render(); toast(t.archived?'Archived':'Restored'); }
-    if(d.m==='ics') exportIcs([t], `revise-${t.title.replace(/[^\w]+/g,'-').toLowerCase()}.ics`);
     if(d.m==='delete' && confirm(`Delete "${t.title}"? This cannot be undone.`)){
-      db.topics = db.topics.filter(x=>x.id!==t.id); db.log = db.log.filter(l=>l.topicId!==t.id); save(); closeModal(); render(); toast('Deleted');
+      db.topics = db.topics.filter(x=>x.id!==t.id); db.log = db.log.filter(l=>l.topicId!==t.id); db.fixes = db.fixes.filter(f=>f.topicId!==t.id);
+      save(); closeModal(); render(); toast('Deleted');
     }
     return;
   }
   if(d.act){
-    const a = d.act;
+    const a = d.act, s = db.settings;
     if(a==='add') editTopic();
+    if(a==='startRun'){ runMode = true; runNext(); }
+    if(a==='more'){ extraPlan++; render(); }
+    if(a==='busy'){ s.busyUntil = addDays(today(), 6); save(); render(); toast(`Busy mode until ${fmt(s.busyUntil)} — just the essentials`, () => { s.busyUntil = null; save(); render(); }); }
+    if(a==='unbusy'){ s.busyUntil = null; save(); render(); toast('Back to normal plans'); }
     if(a==='enableNotif') enableNotif();
-    if(a==='dismissNotif'){ db.settings.dismissedNotif = true; save(); render(); }
+    if(a==='dismissNotif'){ s.dismissedNotif = true; save(); render(); }
     if(a==='testNotif'){ if(Notification?.permission==='granted') notify('Revise test', dueSummary()?.body || 'Notifications are working!'); else enableNotif(); }
-    if(a==='icsAll') exportIcs(db.topics.filter(t=>!t.archived), 'revise-reviews.ics');
-    if(a==='resetInt'){ db.settings.intervals=[1,3,7,14,30]; save(); render(); toast('Schedule reset'); }
+    if(a==='icsAll') exportIcs();
+    if(a==='addSub'){
+      const v = $('#newSub').value.trim(); if(!v) return;
+      s.subjects = {...s.subjects, [v]: s.subjects[v] || {exam:''}}; save(); render(); toast(`Added ${v}`);
+    }
     if(a==='export') download(`revise-backup-${today()}.json`, JSON.stringify(db, null, 2), 'application/json');
     if(a==='import') $('#importFile').click();
     if(a==='install' && deferredInstall){ deferredInstall.prompt(); deferredInstall = null; }
@@ -882,30 +1212,32 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   if(e.target.id==='q'){ topicFilter.q = e.target.value; const pos=e.target.selectionStart; render(); const q=$('#q'); q.focus(); q.setSelectionRange(pos,pos); }
 });
+const clampNum = (v, lo, hi, dflt) => { v = Math.round(+v); return Number.isFinite(v) && v>0 ? Math.min(hi, Math.max(lo, v)) : dflt; };
 document.addEventListener('change', async e => {
   const id = e.target.id, s = db.settings;
   if(id==='fs'){ topicFilter.subject = e.target.value; render(); }
   if(id==='fstate'){ topicFilter.state = e.target.value; render(); }
   if(id==='sNotify'){ if(e.target.checked){ await enableNotif(); } else { s.notify=false; save(); render(); } }
-  if(id==='sTime'){ s.reminderTime = e.target.value || '08:00'; s.lastNotified=null; save(); toast('Reminder time saved'); }
-  if(id==='sShift'){ s.shiftLate = e.target.checked; save(); }
+  if(id==='sAuto'){ s.autoReminder = e.target.checked; s.lastNotified=null; save(); render(); }
+  if(id==='sTime'){ s.reminderTime = e.target.value || '23:00'; s.lastNotified=null; save(); toast('Reminder time saved'); }
+  if(id==='sDay'){ s.dayStart = +e.target.value; save(); render(); }
+  if(id==='sBudN'){ s.budgetNormal = clampNum(e.target.value, 10, 120, 20); save(); render(); }
+  if(id==='sBudF'){ s.budgetFree = clampNum(e.target.value, 10, 120, 45); save(); render(); }
+  if(id==='sAdapt'){ s.adaptBudget = e.target.checked; save(); render(); }
+  if(id==='sBusy'){ s.busyUntil = e.target.checked ? addDays(today(), 6) : null; save(); render(); }
+  if(e.target.dataset.exam!=null){ const n = e.target.dataset.exam; s.subjects = {...s.subjects, [n]:{...(s.subjects[n]||{}), exam:e.target.value}}; save(); toast(e.target.value ? `${n} exam: ${fmt(e.target.value)}` : 'Exam date cleared'); }
   if(id==='sTheme'){ s.theme = e.target.value; save(); applyTheme(); }
-  if(id==='sInt'){
-    const v = e.target.value.split(/[^\d]+/).map(Number).filter(n=>n>0);
-    if(v.length){ s.intervals = [...new Set(v)].sort((a,b)=>a-b); save(); render(); toast('Schedule saved: '+s.intervals.join(', ')); }
-    else toast('Enter numbers like 1, 3, 7, 14, 30');
-  }
   if(id==='importFile' && e.target.files[0]){
     try{
       const d = JSON.parse(await e.target.files[0].text());
       if(!Array.isArray(d.topics)) throw 0;
       const merge = db.topics.length && confirm('Merge with the topics on this device?\nOK = merge, Cancel = replace everything');
       if(merge){
+        const n = normalize(d);
         const have = new Set(db.topics.map(t=>t.id));
-        d.topics.forEach(t => { if(have.has(t.id)){ const i=db.topics.findIndex(x=>x.id===t.id); db.topics[i]=t; } else db.topics.push(t); });
-        db.log = [...db.log, ...(d.log||[])];
-        const haveS = new Set(db.sessions.map(s=>s.id));
-        (d.sessions||[]).forEach(s => { if(!haveS.has(s.id)) db.sessions.push(s); });
+        n.topics.forEach(t => { if(have.has(t.id)){ const i=db.topics.findIndex(x=>x.id===t.id); db.topics[i]=t; } else db.topics.push(t); });
+        const add = (key) => { const h = new Set(db[key].map(x=>x.id)); n[key].forEach(x => { if(!h.has(x.id)) db[key].push(x); }); };
+        add('log'); add('sessions'); add('fixes');
       } else {
         db = normalize(d);
       }
@@ -917,6 +1249,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('keydown', e => {
   if(e.key==='Escape') closeModal();
   if(e.key==='Enter' && (e.ctrlKey||e.metaKey) && $('#fTitle')) $('[data-m="saveTopic"]').click();
+  if(e.key==='Enter' && e.target.id==='ckMiss'){ e.preventDefault(); $('[data-m="ckSave"]').click(); }
   if(e.key==='n' && !$('#modalRoot').innerHTML && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){ e.preventDefault(); editTopic(); }
 });
 $('#fab').onclick = () => editTopic();
@@ -929,7 +1262,7 @@ function applyTheme(){
 
 /* ============ Focus (Pomodoro) ============ */
 const TKEY = 'revise.timer';
-const TIMER_BASE = {phase:'study', running:false, endAt:0, remaining:null, total:null, round:1, sessStart:0, subject:'', topicId:'', note:''};
+const TIMER_BASE = {phase:'study', running:false, endAt:0, remaining:null, total:null, round:1, sessStart:0, subject:'', topicId:'', note:'', fixId:''};
 let timer = loadTimer();
 function loadTimer(){
   try{ return {...TIMER_BASE, ...JSON.parse(localStorage.getItem(TKEY)||'{}')}; }catch(e){ return {...TIMER_BASE}; }
@@ -1057,12 +1390,18 @@ function swSave(){
   if(ms > 8*3600e3 && !confirm(`The stopwatch shows ${fmtMin(ms/60000)}. Save all of it?\n(You can edit the minutes in Study records afterwards.)`)) return;
   const rec = recordSession(ms, Date.now(), true);
   if(rec){ rec.start = s.sessStart || rec.start; rec.stopwatch = true; save(); }
-  swResetState(); render();
+  swResetState();
+  const fix = timer.fixId && db.fixes.find(f => f.id === timer.fixId && !f.done);
+  if(timer.fixId){ timer.fixId = ''; if(timer.note.startsWith('Fix: ')) timer.note = ''; saveTimer(); }
+  if(fix && rec && confirm(`Saved ${fmtMin(rec.minutes)}. Is “${fix.text}” fixed now?\nOK = mark fixed (quick check tomorrow)`)) markFixed(fix.id);
+  render();
   if(rec) toast(`Saved — ${fmtMin(rec.minutes)} studied`, () => { db.sessions = db.sessions.filter(x => x.id !== rec.id); save(); render(); });
 }
 function swDiscard(){
   if(swElapsed() >= 60000 && !confirm(`Discard ${fmtMin(swElapsed()/60000)} without saving?`)) return;
-  swResetState(); render();
+  swResetState();
+  if(timer.fixId){ timer.fixId = ''; if(timer.note.startsWith('Fix: ')) timer.note = ''; saveTimer(); }
+  render();
 }
 // Optional "you've been studying for X" reminders during long stopwatch sessions
 function checkSwRemind(){
@@ -1172,7 +1511,7 @@ function filteredSessions(){
   let list = db.sessions.slice();
   if(recF.range !== 'all'){
     const from = recF.range==='today' ? today() : addDays(today(), -(+recF.range - 1));
-    list = list.filter(s => ymd(new Date(s.start)) >= from);
+    list = list.filter(s => dayOf(s.start) >= from);
   }
   if(recF.subject) list = list.filter(s => (s.subject||'') === (recF.subject==='__none' ? '' : recF.subject));
   const q = recF.q.trim().toLowerCase();
@@ -1191,7 +1530,7 @@ function topicOptions(subject, selected){
   const list = match.length ? match : pool;
   return `<option value="">— none —</option>` + list.map(t => `<option value="${t.id}" ${t.id===selected?'selected':''}>${esc(t.title)}${!match.length && t.subject ? ' ('+esc(t.subject)+')' : ''}</option>`).join('');
 }
-const minutesOn = d => db.sessions.filter(s => ymd(new Date(s.start))===d).reduce((a,s)=>a+s.minutes, 0);
+const minutesOn = d => db.sessions.filter(s => dayOf(s.start)===d).reduce((a,s)=>a+s.minutes, 0);
 
 function alertStatus(){
   const p = 'Notification' in window ? Notification.permission : 'unsupported';
@@ -1209,7 +1548,7 @@ function alertStatus(){
 function renderFocus(){
   const f = db.focus, td = today();
   const C = 2*Math.PI*110;
-  const todayMin = minutesOn(td), todayN = db.sessions.filter(s=>ymd(new Date(s.start))===td).length;
+  const todayMin = minutesOn(td), todayN = db.sessions.filter(s=>dayOf(s.start)===td).length;
   const days = [...Array(7)].map((_,k) => addDays(td, k-6));
   const mins = days.map(minutesOn); const max = Math.max(1, ...mins);
   const weekMin = mins.reduce((a,b)=>a+b,0);
@@ -1326,14 +1665,14 @@ function renderRecords(){
       <div class="body">
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${s.subject ? chip(s.subject) : '<span class="chip">No subject</span>'}${s.topicTitle?`<b style="font-size:14px">${esc(s.topicTitle)}</b>`:''}</div>
         ${s.note ? `<div style="font-size:13px;margin-top:3px;word-break:break-word">${esc(s.note)}</div>` : ''}
-        <div class="tm">${recF.sort==='new'||recF.sort==='old' ? '' : fmt(ymd(new Date(s.start)))+' · '}${hm(s.start)}–${hm(s.end)} · ${st}</div>
+        <div class="tm">${recF.sort==='new'||recF.sort==='old' ? '' : fmt(dayOf(s.start))+' · '}${hm(s.start)}–${hm(s.end)} · ${st}</div>
       </div>
       <div class="dur">${fmtMin(s.minutes)}</div>
       ${recF.selecting ? '' : `<button class="icon-btn" data-f="edit" data-id="${s.id}" title="Edit">${ic('edit',18)}</button><button class="icon-btn" data-f="del" data-id="${s.id}" title="Delete">${ic('trash',18)}</button>`}
     </div>`;
   };
   if(recF.sort==='new' || recF.sort==='old'){
-    const groups = []; list.forEach(s => { const k = ymd(new Date(s.start)); const g = groups.at(-1); if(g && g.k===k) g.items.push(s); else groups.push({k, items:[s]}); });
+    const groups = []; list.forEach(s => { const k = dayOf(s.start); const g = groups.at(-1); if(g && g.k===k) g.items.push(s); else groups.push({k, items:[s]}); });
     html += groups.map(g => `<div class="day-h"><span>${g.k===today()?'Today':g.k===addDays(today(),-1)?'Yesterday':fmtLong(g.k)}</span><small>${fmtMin(g.items.reduce((a,s)=>a+s.minutes,0))}</small></div>
       <div class="card recs">${g.items.map(row).join('')}</div>`).join('');
   } else {
@@ -1391,7 +1730,7 @@ function exportCsv(){
   if(!list.length){ toast('No records to export'); return; }
   const q = v => `"${String(v??'').replace(/"/g,'""')}"`;
   const rows = [['Date','Start','End','Minutes','Subject','Topic','Note','Status']]
-    .concat(list.map(s => [ymd(new Date(s.start)), hm(s.start), hm(s.end), s.minutes, s.subject, s.topicTitle, s.note, s.stopwatch?'Stopwatch':s.manual?'Manual':s.completed?'Completed':'Stopped early']));
+    .concat(list.map(s => [dayOf(s.start), hm(s.start), hm(s.end), s.minutes, s.subject, s.topicTitle, s.note, s.stopwatch?'Stopwatch':s.manual?'Manual':s.completed?'Completed':'Stopped early']));
   download(`study-records-${today()}.csv`, '﻿' + rows.map(r=>r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
 
@@ -1664,14 +2003,14 @@ function mergeData(a, b){
     for(const it of [...(x||[]), ...(y||[])]){ const c = m.get(it.id); if(!c || (it.updated||0) > (c.updated||0)) m.set(it.id, it); }
     return [...m.values()].filter(it => !(del[it.id] && del[it.id] >= (it.updated||0)));
   };
-  const out = {...a, topics:mergeArr(a.topics, b.topics), sessions:mergeArr(a.sessions, b.sessions), log:mergeArr(a.log, b.log), deleted:del, meta:{...a.meta}};
+  const out = {...a, topics:mergeArr(a.topics, b.topics), sessions:mergeArr(a.sessions, b.sessions), log:mergeArr(a.log, b.log), fixes:mergeArr(a.fixes, b.fixes), deleted:del, meta:{...a.meta}};
   if((b.meta?.settingsUpdated||0) > (a.meta?.settingsUpdated||0)){ out.settings = {...a.settings, ...pick(b.settings||{}, SYNCED_SETTINGS)}; out.meta.settingsUpdated = b.meta.settingsUpdated; }
   if((b.meta?.focusUpdated||0) > (a.meta?.focusUpdated||0)){ out.focus = {...a.focus, ...(b.focus||{})}; out.meta.focusUpdated = b.meta.focusUpdated; }
   return out;
 }
 const byId = arr => [...arr].sort((x,y) => x.id < y.id ? -1 : 1);
-const core = d => JSON.stringify([byId(d.topics), byId(d.sessions), byId(d.log), Object.entries(d.deleted).sort(), pick(d.settings, SYNCED_SETTINGS), d.focus]);
-const payload = d => JSON.stringify({ app:'revise', version:1, savedAt:Date.now(), topics:d.topics, sessions:d.sessions, log:d.log,
+const core = d => JSON.stringify([byId(d.topics), byId(d.sessions), byId(d.log), byId(d.fixes), Object.entries(d.deleted).sort(), pick(d.settings, SYNCED_SETTINGS), d.focus]);
+const payload = d => JSON.stringify({ app:'revise', version:1, savedAt:Date.now(), topics:d.topics, sessions:d.sessions, log:d.log, fixes:d.fixes,
   deleted:d.deleted, meta:d.meta, settings:pick(d.settings, SYNCED_SETTINGS), focus:d.focus });
 
 async function readRemote(){
@@ -1778,7 +2117,7 @@ async function connectSync(input){
 function renderSyncCard(){
   if(!sync.token) return `<div class="card">
     <b>Sync phone &amp; laptop</b>
-    <p>Keep the same topics, reviews and study records on all your devices. Everything is stored in a <b>private Gist on your own GitHub account</b> — no other server involved.</p>
+    <p>Keep the same topics, checks, fix list and study records on all your devices. Everything is stored in a <b>private Gist on your own GitHub account</b> — no other server involved.</p>
     <ol style="font-size:13px;padding-left:18px;margin:8px 0;color:var(--muted)">
       <li><a href="https://github.com/settings/tokens/new?scopes=gist&description=Revise%20sync" target="_blank" rel="noopener">Create a GitHub token</a> (the <b>gist</b> box is already ticked). Set <b>Expiration</b> to <i>No expiration</i>, click <b>Generate token</b>, and copy it.</li>
       <li>Paste it below and press <b>Connect</b>.</li>
