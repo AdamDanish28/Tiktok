@@ -1,5 +1,5 @@
 // Revise service worker: offline cache + background reminder checks
-const CACHE = 'revise-shell-v8';
+const CACHE = 'revise-shell-v9';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -14,7 +14,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request).then(res => {
+    fetch(e.request, {cache: 'no-cache'}).then(res => {   // always ask the server, so updates arrive straight away
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return res;

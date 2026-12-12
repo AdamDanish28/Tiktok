@@ -561,6 +561,14 @@ let topicFilter = { q:'', subject:'', state:'active' };
 let runMode = false; // "Start here": go through tonight's plan one item after another
 
 function render(){
+  try{ renderInner(); }
+  catch(err){
+    console.error(err);
+    $('#view').innerHTML = `<div class="card empty">Something went wrong showing this page.<br><small>${esc(err.message)}</small><br><br>
+      <button class="btn primary" onclick="location.reload()">Reload the app</button></div>`;
+  }
+}
+function renderInner(){
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab===tab));
   const v = $('#view');
   if(tab==='today') v.innerHTML = renderToday();
@@ -2013,7 +2021,8 @@ function mergeData(a, b){
 }
 const byId = arr => [...arr].sort((x,y) => x.id < y.id ? -1 : 1);
 const core = d => JSON.stringify([byId(d.topics), byId(d.sessions), byId(d.log), byId(d.fixes), Object.entries(d.deleted).sort(), pick(d.settings, SYNCED_SETTINGS), d.focus]);
-const payload = d => JSON.stringify({ app:'revise', version:1, savedAt:Date.now(), topics:d.topics, sessions:d.sessions, log:d.log, fixes:d.fixes,
+const APP_VERSION = 2;
+const payload = d => JSON.stringify({ app:'revise', version:1, appVersion:APP_VERSION, savedAt:Date.now(), topics:d.topics, sessions:d.sessions, log:d.log, fixes:d.fixes,
   deleted:d.deleted, meta:d.meta, settings:pick(d.settings, SYNCED_SETTINGS), focus:d.focus });
 
 async function readRemote(){
@@ -2038,6 +2047,7 @@ async function syncNow(){
     try{ remote = await readRemote(); }
     catch(e){ if(e.status === 404){ await createGist(); } else throw e; }
     const before = core(db);
+    if(remote && (remote.appVersion||1) > APP_VERSION){ checkForUpdate(); throw new Error('Updating the app — reopen it in a moment'); } // never merge with an old app
     const r = remote ? normalize(remote) : null;
     if(r){ db = normalize(mergeData(db, r)); snap = indexSnap(db); writeLocal(); }
     if(!r || core(r) !== core(db)){
@@ -2194,10 +2204,16 @@ function initSync(){
 let deferredInstall = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; const b=$('#installBtn'); if(b) b.classList.remove('hidden'); });
 if('serviceWorker' in navigator && location.protocol.startsWith('http')){
-  navigator.serviceWorker.register('sw.js').then(r => { swReg = r; registerPeriodic(); syncToSW(); }).catch(()=>{});
+  const hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(r => { swReg = r; registerPeriodic(); syncToSW(); r.update().catch(()=>{}); }).catch(()=>{});
+  // A new version was installed: reload so this device never keeps running old code
+  // (timer and data live in localStorage, so a reload loses nothing).
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if(hadSW && !reloading){ reloading = true; location.reload(); } });
 }
+function checkForUpdate(){ try{ swReg && swReg.update(); }catch(e){} }
 // Re-check when the app comes back to the foreground, and every minute while open
-document.addEventListener('visibilitychange', () => { if(!document.hidden){ render(); checkReminder(); } });
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ checkForUpdate(); render(); checkReminder(); } });
 let lastDay = today();
 setInterval(() => { if(today()!==lastDay){ lastDay=today(); render(); } checkReminder(); }, 60000);
 
